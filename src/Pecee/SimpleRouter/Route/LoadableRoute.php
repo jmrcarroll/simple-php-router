@@ -7,6 +7,7 @@ use Pecee\Http\Request;
 use Pecee\SimpleRouter\Exceptions\HttpException;
 use Pecee\SimpleRouter\Router;
 use Pecee\SimpleRouter\SimpleRouter;
+use Psr\Http\Message\ResponseInterface;
 
 abstract class LoadableRoute extends Route implements ILoadableRoute
 {
@@ -32,7 +33,7 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
      * @param Router $router
      * @throws HttpException
      */
-    public function loadMiddleware(Request $request, Router $router): void
+    public function loadMiddleware(Request $request, Router $router): ?ResponseInterface
     {
         $router->debug('Loading middlewares');
 
@@ -49,11 +50,18 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
             $className = get_class($middleware);
 
             $router->debug('Loading middleware "%s"', $className);
-            $middleware->handle($request);
+
+            $response = $middleware->handle($request);
+
+            if ($response instanceof ResponseInterface) {
+                return $response;
+            }
+
             $router->debug('Finished loading middleware "%s"', $className);
         }
 
         $router->debug('Finished loading middlewares');
+        return null;
     }
 
     public function matchRegex(Request $request, $url): ?bool

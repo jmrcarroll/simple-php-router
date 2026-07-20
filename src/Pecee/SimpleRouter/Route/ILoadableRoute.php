@@ -4,6 +4,7 @@ namespace Pecee\SimpleRouter\Route;
 
 use Pecee\Http\Request;
 use Pecee\SimpleRouter\Router;
+use Psr\Http\Message\ResponseInterface;
 
 interface ILoadableRoute extends IRoute
 {
@@ -24,7 +25,7 @@ interface ILoadableRoute extends IRoute
      * @param Request $request
      * @param Router $router
      */
-    public function loadMiddleware(Request $request, Router $router): void;
+    public function loadMiddleware(Request $request, Router $router): ?ResponseInterface;
 
     /**
      * Get url

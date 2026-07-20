@@ -20,7 +20,14 @@ class TestRouter extends \Pecee\SimpleRouter\SimpleRouter
         $request->setUrl((new \Pecee\Http\Url($testUrl)));
         $request->setMethod($testMethod);
 
-        static::start();
+        $response = static::start();
+
+        if($response instanceof \Psr\Http\Message\ResponseInterface) {
+            echo $response->getBody();
+        } else {
+            echo $response;
+        }
+
     }
 
     public static function debug(string $testUrl, string $testMethod = 'get', bool $reset = true): void

@@ -38,10 +38,11 @@ abstract class IpRestrictAccess implements IMiddleware
      * @param Request $request
      * @throws HttpException
      */
-    public function handle(Request $request): void
+    public function handle(Request $request): ?\Psr\Http\Message\ResponseInterface
     {
         if($this->validate((string)$request->getIp()) === false) {
             throw new HttpException(sprintf('Restricted ip. Access to %s has been blocked', $request->getIp()), 403);
         }
+        return null;
     }
 }

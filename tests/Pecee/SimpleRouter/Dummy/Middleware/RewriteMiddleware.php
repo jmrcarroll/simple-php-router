@@ -5,12 +5,13 @@ use Pecee\Http\Request;
 
 class RewriteMiddleware implements IMiddleware {
 
-    public function handle(Request $request)  : void {
+    public function handle(Request $request)  : ?\Psr\Http\Message\ResponseInterface
+    {
 
         $request->setRewriteCallback(function() {
             return 'ok';
         });
-
+        return null;
     }
 
 }

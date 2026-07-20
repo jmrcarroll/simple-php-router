@@ -3,6 +3,7 @@
 namespace Pecee\SimpleRouter\ClassLoader;
 
 use Pecee\SimpleRouter\Exceptions\ClassNotFoundHttpException;
+use Psr\Http\Message\ResponseInterface;
 
 class ClassLoader implements IClassLoader
 {
@@ -27,11 +28,11 @@ class ClassLoader implements IClassLoader
      * @param object $class
      * @param string $method
      * @param array $parameters
-     * @return string
+     * @return string|ResponseInterface|null
      */
-    public function loadClassMethod($class, string $method, array $parameters): string
+    public function loadClassMethod($class, string $method, array $parameters): string | ResponseInterface | null
     {
-        return (string)call_user_func_array([$class, $method], array_values($parameters));
+        return call_user_func_array([$class, $method], array_values($parameters));
     }
 
     /**
@@ -39,11 +40,11 @@ class ClassLoader implements IClassLoader
      *
      * @param Callable $closure
      * @param array $parameters
-     * @return string
+     * @return string|ResponseInterface|null
      */
-    public function loadClosure(callable $closure, array $parameters): string
+    public function loadClosure(callable $closure, array $parameters): string | ResponseInterface | null
     {
-        return (string)call_user_func_array($closure, array_values($parameters));
+        return call_user_func_array($closure, array_values($parameters));
     }
 
 }

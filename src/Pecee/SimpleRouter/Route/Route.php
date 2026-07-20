@@ -6,6 +6,7 @@ use Pecee\Http\Request;
 use Pecee\SimpleRouter\Exceptions\ClassNotFoundHttpException;
 use Pecee\SimpleRouter\Exceptions\NotFoundHttpException;
 use Pecee\SimpleRouter\Router;
+use Psr\Http\Message\ResponseInterface;
 
 abstract class Route implements IRoute
 {
@@ -58,7 +59,7 @@ abstract class Route implements IRoute
      * @return string|null
      * @throws NotFoundHttpException
      */
-    public function renderRoute(Request $request, Router $router): ?string
+    public function renderRoute(Request $request, Router $router): string | ResponseInterface | null
     {
         $router->debug('Starting rendering route "%s"', get_class($this));
 

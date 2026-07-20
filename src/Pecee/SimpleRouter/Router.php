@@ -20,6 +20,7 @@ use Pecee\SimpleRouter\Route\IGroupRoute;
 use Pecee\SimpleRouter\Route\ILoadableRoute;
 use Pecee\SimpleRouter\Route\IPartialGroupRoute;
 use Pecee\SimpleRouter\Route\IRoute;
+use Psr\Http\Message\ResponseInterface;
 
 class Router
 {
@@ -328,7 +329,7 @@ class Router
      * @throws HttpException
      * @throws Exception
      */
-    public function start(): ?string
+    public function start(): string | ResponseInterface|null
     {
         $this->debug('Router starting');
 
@@ -368,7 +369,7 @@ class Router
      * @throws HttpException
      * @throws Exception
      */
-    public function routeRequest(): ?string
+    public function routeRequest(): string | ResponseInterface | null
     {
         $this->debug('Routing request');
 
@@ -409,7 +410,11 @@ class Router
                         'middlewares' => $route->getMiddlewares(),
                     ]);
 
-                    $route->loadMiddleware($this->request, $this);
+                    $response = $route->loadMiddleware($this->request, $this);
+
+                    if($response instanceof ResponseInterface) {
+                        return $response;
+                    }
 
                     $output = $this->handleRouteRewrite($key, $url);
                     if ($output !== null) {
@@ -427,7 +432,7 @@ class Router
                     $routeOutput = $route->renderRoute($this->request, $this);
 
                     if ($this->renderMultipleRoutes === true) {
-                        if ($routeOutput !== '') {
+                        if ($routeOutput !== null && $routeOutput !== '') {
                             return $routeOutput;
                         }
 
@@ -479,7 +484,7 @@ class Router
      * @throws HttpException
      * @throws Exception
      */
-    protected function handleRouteRewrite(string $key, string $url): ?string
+    protected function handleRouteRewrite(string $key, string $url): string | ResponseInterface | null
     {
         /* If the request has changed */
         if ($this->request->hasPendingRewrite() === false) {

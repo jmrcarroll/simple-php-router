@@ -96,9 +96,9 @@ class BaseCsrfVerifier implements IMiddleware
      * @param Request $request
      * @throws TokenMismatchException
      */
-    public function handle(Request $request): void
+    public function handle(Request $request): ?\Psr\Http\Message\ResponseInterface
     {
-        if ($this->skip($request) === false && ($request->isPostBack() === true || $request->isPostBack() === true && $this->isIncluded($request) === true)) {
+        if ($this->skip($request) === false && ($request->isPostBack() === true || ($request->isPostBack() === true && $this->isIncluded($request) === true))) {
 
             $token = $request->getInputHandler()->value(
                 static::POST_KEY,
@@ -113,6 +113,7 @@ class BaseCsrfVerifier implements IMiddleware
 
         // Refresh existing token
         $this->tokenProvider->refresh();
+        return null;
     }
 
     public function getTokenProvider(): ITokenProvider
