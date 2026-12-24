@@ -6,6 +6,20 @@ require_once 'Dummy/Handler/ExceptionHandler.php';
 
 class RouterUrlTest extends \PHPUnit\Framework\TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        TestRouter::reset();
+    }
+
+    protected function tearDown(): void
+    {
+        TestRouter::reset();
+
+        parent::tearDown();
+    }
+
 
     public function testIssue253()
     {
@@ -103,7 +117,10 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
 
         TestRouter::debugNoReset('/url33', 'get');
 
-        $this->assertEquals(TestRouter::getUrl('match'), TestRouter::getUrl());
+        $this->assertEquals(
+            TestRouter::getUrl('match')->getAbsoluteUrl(),
+            TestRouter::getUrl()->getAbsoluteUrl()
+        );
 
         TestRouter::router()->reset();
     }
