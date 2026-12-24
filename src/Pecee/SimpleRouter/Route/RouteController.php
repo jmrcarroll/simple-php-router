@@ -3,6 +3,7 @@
 namespace Pecee\SimpleRouter\Route;
 
 use Pecee\Http\Request;
+use Pecee\Http\Url;
 use Pecee\SimpleRouter\SimpleRouter;
 
 class RouteController extends LoadableRoute implements IControllerRoute
@@ -48,9 +49,9 @@ class RouteController extends LoadableRoute implements IControllerRoute
      * @param string|null $method
      * @param string|array|null $parameters
      * @param string|null $name
-     * @return string
+     * @return Url
      */
-    public function findUrl(?string $method = null, $parameters = null, ?string $name = null): string
+    public function findUrl(?string $method = null, $parameters = null, ?string $name = null): Url
     {
         if (strpos($name, '.') !== false) {
             $found = array_search(substr($name, strrpos($name, '.') + 1), $this->names, true);
@@ -76,17 +77,29 @@ class RouteController extends LoadableRoute implements IControllerRoute
             $method .= '/';
         }
 
-        $group = $this->getGroup();
-
         $url .= '/' . trim($this->getUrl(), '/') . '/' . strtolower((string)$method) . implode('/', $parameters);
 
         $url = '/' . trim($url, '/') . '/';
 
-        if ($group !== null && count($group->getDomains()) !== 0 && SimpleRouter::request()->getHost() !== $group->getDomains()[0]) {
-            $url = '//' . $group->getDomains()[0] . $url;
+        $group = $this->getGroup();
+
+        while ($group !== null) {
+            $domains = $group->getDomains();
+
+            if (count($domains) !== 0) {
+                if(in_array(SimpleRouter::request()->getHost(), $domains, true) === true) {
+                    $url = '//' . SimpleRouter::request()->getHost() . $url;
+                } else {
+                    $url = '//' . $domains[0] . $url;
+                }
+
+                break;
+            }
+
+            $group = $group->getGroup();
         }
 
-        return $url;
+        return (new Url($url));
     }
 
     public function matchRoute(string $url, Request $request): bool

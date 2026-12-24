@@ -329,7 +329,7 @@ class Router
      * @throws HttpException
      * @throws Exception
      */
-    public function start(): string | ResponseInterface|null
+    public function start(): string|ResponseInterface|null
     {
         $this->debug('Router starting');
 
@@ -369,7 +369,7 @@ class Router
      * @throws HttpException
      * @throws Exception
      */
-    public function routeRequest(): string | ResponseInterface | null
+    public function routeRequest(): string|ResponseInterface|null
     {
         $this->debug('Routing request');
 
@@ -412,7 +412,7 @@ class Router
 
                     $response = $route->loadMiddleware($this->request, $this);
 
-                    if($response instanceof ResponseInterface) {
+                    if ($response instanceof ResponseInterface) {
                         return $response;
                     }
 
@@ -484,7 +484,7 @@ class Router
      * @throws HttpException
      * @throws Exception
      */
-    protected function handleRouteRewrite(string $key, string $url): string | ResponseInterface | null
+    protected function handleRouteRewrite(string $key, string $url): string|ResponseInterface|null
     {
         /* If the request has changed */
         if ($this->request->hasPendingRewrite() === false) {
@@ -695,7 +695,9 @@ class Router
 
         /* If nothing is defined and a route is loaded we use that */
         if ($name === null && $loadedRoute !== null) {
-            return $this->request->getUrlCopy()->parse($loadedRoute->findUrl($loadedRoute->getMethod(), $parameters, $name))->setParams($getParams);
+            return $loadedRoute->findUrl($loadedRoute->getMethod(), $parameters, $name)
+                ->completeFrom($this->request->getUrlCopy())
+                ->setParams($getParams);
         }
 
         if ($name !== null) {
@@ -703,7 +705,9 @@ class Router
             $route = $this->findRoute($name);
 
             if ($route !== null) {
-                return $this->request->getUrlCopy()->parse($route->findUrl($route->getMethod(), $parameters, $name))->setParams($getParams);
+                return $route->findUrl($route->getMethod(), $parameters, $name)
+                    ->completeFrom($this->request->getUrlCopy())
+                    ->setParams($getParams);
             }
         }
 
@@ -718,12 +722,16 @@ class Router
 
                 /* Check if the route contains the name/alias */
                 if ($processedRoute->hasName($controller) === true) {
-                    return $this->request->getUrlCopy()->parse($processedRoute->findUrl($method, $parameters, $name))->setParams($getParams);
+                    $url = $processedRoute->findUrl($method, $parameters, $name);
+
+                    return $this->request->getUrlCopy()->parse($url)->setParams($getParams);
                 }
 
                 /* Check if the route controller is equal to the name */
                 if ($processedRoute instanceof IControllerRoute && strtolower($processedRoute->getController()) === strtolower($controller)) {
-                    return $this->request->getUrlCopy()->parse($processedRoute->findUrl($method, $parameters, $name))->setParams($getParams);
+                    return $processedRoute->findUrl($method, $parameters, $name)
+                        ->completeFrom($this->request->getUrlCopy())
+                        ->setParams($getParams);
                 }
 
             }
@@ -732,8 +740,10 @@ class Router
         /* No result so we assume that someone is using a hardcoded url and join everything together. */
         $url = trim(implode('/', array_merge((array)$name, (array)$parameters)), '/');
         $url = (($url === '') ? '/' : '/' . $url . '/');
-
-        return $this->request->getUrlCopy()->parse($url)->setParams($getParams);
+        $url = new Url($url);
+        $url->completeFrom($this->request->getUrlCopy())->setParams($getParams);
+        return $url;
+        // return $this->request->getUrlCopy()->parse($url)->setParams($getParams);
     }
 
     /**

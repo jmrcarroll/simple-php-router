@@ -2,8 +2,10 @@
 
 namespace Pecee\SimpleRouter\Route;
 
+use Pecee\Http\Exceptions\MalformedUrlException;
 use Pecee\Http\Middleware\IMiddleware;
 use Pecee\Http\Request;
+use Pecee\Http\Url;
 use Pecee\SimpleRouter\Exceptions\HttpException;
 use Pecee\SimpleRouter\Router;
 use Pecee\SimpleRouter\SimpleRouter;
@@ -141,9 +143,10 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
      * @param string|null $method
      * @param string|array|null $parameters
      * @param string|null $name
-     * @return string
+     * @return Url
+     * @throws MalformedUrlException
      */
-    public function findUrl(?string $method = null, $parameters = null, ?string $name = null): string
+    public function findUrl(?string $method = null, $parameters = null, ?string $name = null): Url
     {
         $url = $this->getUrl();
 
@@ -184,11 +187,23 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
 
         $group = $this->getGroup();
 
-        if ($group !== null && count($group->getDomains()) !== 0 && SimpleRouter::request()->getHost() !== $group->getDomains()[0]) {
-            $url = '//' . $group->getDomains()[0] . $url;
+        while ($group !== null) {
+            $domains = $group->getDomains();
+
+            if (count($domains) !== 0) {
+                if(in_array(SimpleRouter::request()->getHost(), $domains, true) === true) {
+                    $url = '//' . SimpleRouter::request()->getHost() . $url;
+                } else {
+                    $url = '//' . $domains[0] . $url;
+                }
+
+                break;
+            }
+
+            $group = $group->getGroup();
         }
 
-        return $url;
+        return new Url($url);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Pecee\SimpleRouter\Route;
 
 use Pecee\Http\Request;
+use Pecee\Http\Url;
 use Pecee\SimpleRouter\Router;
 use Psr\Http\Message\ResponseInterface;
 
@@ -17,7 +18,7 @@ interface ILoadableRoute extends IRoute
      * @param string|null $name
      * @return string
      */
-    public function findUrl(?string $method = null, $parameters = null, ?string $name = null): string;
+    public function findUrl(?string $method = null, $parameters = null, ?string $name = null): Url;
 
     /**
      * Loads and renders middleware-classes

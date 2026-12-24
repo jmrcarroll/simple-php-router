@@ -70,6 +70,21 @@ class Url implements JsonSerializable
         $this->parse($url, true);
     }
 
+    /**
+     * Completes the route with information from the provided URL.
+     *
+     * @param Url $url
+     * @return self
+     */
+    public function completeFrom(Url $url): self
+    {
+        $this->scheme ??= $url->getScheme();
+        $this->host ??= $url->getHost();
+        $this->port ??= $url->getPort();
+
+        return $this;
+    }
+
     public function parse(?string $url, bool $setOriginalPath = false): self
     {
         if ($url !== null) {
@@ -517,12 +532,17 @@ class Url implements JsonSerializable
      */
     public function getAbsoluteUrl(bool $includeParams = true): string
     {
+
         $scheme = $this->scheme !== null ? $this->scheme . '://' : '';
         $host = $this->host ?? '';
         $port = $this->port !== null ? ':' . $this->port : '';
         $user = $this->username ?? '';
         $pass = $this->password !== null ? ':' . $this->password : '';
         $pass = ($user !== '' || $pass !== '') ? $pass . '@' : '';
+
+        if($scheme === '' && $host !== '') {
+            $scheme = '//';
+        }
 
         return $scheme . $user . $pass . $host . $port . $this->getRelativeUrl($includeParams);
     }
