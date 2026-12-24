@@ -724,7 +724,7 @@ class Router
                 if ($processedRoute->hasName($controller) === true) {
                     $url = $processedRoute->findUrl($method, $parameters, $name);
 
-                    return $this->request->getUrlCopy()->parse($url)->setParams($getParams);
+                    return $url->completeFrom($this->request->getUrlCopy())->setParams($getParams);
                 }
 
                 /* Check if the route controller is equal to the name */
