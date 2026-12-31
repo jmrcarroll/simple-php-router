@@ -23,9 +23,9 @@ class DummyController
         return 'method3';
     }
 
-	public function param($params = null)
+	public function param(\Psr\Http\Message\ServerRequestInterface $request, $params = null)
 	{
-		echo join(', ', func_get_args());
+		echo join(', ', array_slice(func_get_args(), 1));
 	}
 
 	public function getTest()

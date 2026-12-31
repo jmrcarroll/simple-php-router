@@ -28,7 +28,7 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
     public function testMultiParam()
     {
         $result = false;
-        TestRouter::get('/test-{param1}-{param2}', function ($param1, $param2) use (&$result) {
+        TestRouter::get('/test-{param1}-{param2}', function (\Psr\Http\Message\ServerRequestInterface $request, $param1, $param2) use (&$result) {
 
             if ($param1 === 'param1' && $param2 === 'param2') {
                 $result = true;
@@ -44,9 +44,102 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
 
     public function testNotFound()
     {
-        $this->expectException('\Pecee\SimpleRouter\Exceptions\NotFoundHttpException');
         TestRouter::get('/non-existing-path', 'DummyController@method1');
-        TestRouter::debug('/test-param1-param2', 'post');
+        TestRouter::router(TestRouter::createRequest('/test-param1-param2', 'post'));
+        $response = TestRouter::start();
+        $this->assertSame(404, $response->getStatusCode());
+    }
+
+    public function testMatchingReturnsRouteWithoutExecutingCallback()
+    {
+        $called = false;
+        TestRouter::get('/matched', function () use (&$called) {
+            $called = true;
+            return 'matched';
+        });
+
+        $router = TestRouter::router(TestRouter::createRequest('/matched'));
+        $router->loadRoutes();
+
+        $route = $router->matchRequest();
+
+        $this->assertInstanceOf(\Pecee\SimpleRouter\Route\ILoadableRoute::class, $route);
+        $this->assertFalse($called);
+        $response = (new \Pecee\SimpleRouter\Dispatcher($route, $router, new \GuzzleHttp\Psr7\HttpFactory(), new \GuzzleHttp\Psr7\HttpFactory()))->handle($router->getRequest());
+        $this->assertSame('matched', (string)$response->getBody());
+        $this->assertTrue($called);
+    }
+
+    public function testExplicitRequestResolveAndDispatchFlow()
+    {
+        TestRouter::reset();
+        $called = false;
+        \Pecee\SimpleRouter\SimpleRouter::get('/explicit-request', function (\Psr\Http\Message\ServerRequestInterface $request) use (&$called) {
+            $called = true;
+            return $request->getUri()->getPath();
+        });
+
+        $router = \Pecee\SimpleRouter\SimpleRouter::router();
+        $route = $router->resolve(TestRouter::createRequest('/explicit-request'));
+
+        $this->assertInstanceOf(\Pecee\SimpleRouter\Route\ILoadableRoute::class, $route);
+        $this->assertFalse($called);
+
+        $response = \Pecee\SimpleRouter\SimpleDispatcher::dispatch($route);
+
+        $this->assertSame('/explicit-request', (string)$response->getBody());
+        $this->assertTrue($called);
+        TestRouter::reset();
+    }
+
+    public function testPsrDispatcherInvokesRouteWithServerRequest()
+    {
+        TestRouter::reset();
+        TestRouter::get('/matched', function (\Psr\Http\Message\ServerRequestInterface $request) {
+            return $request->getUri()->getPath();
+        });
+
+        $router = TestRouter::router(TestRouter::createRequest('/matched'));
+        $router->loadRoutes();
+        $route = $router->matchRequest();
+        $request = $router->getRequest();
+        $factory = new \GuzzleHttp\Psr7\HttpFactory();
+
+        $response = (new \Pecee\SimpleRouter\Dispatcher($route, $router, $factory, $factory))->handle($request);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('/matched', (string)$response->getBody());
+        TestRouter::reset();
+    }
+
+    public function testPsrDispatcherRunsMiddlewareAroundMatchedRoute()
+    {
+        TestRouter::reset();
+        $route = TestRouter::get('/matched', function (\Psr\Http\Message\ServerRequestInterface $request) {
+            return $request->getUri()->getPath();
+        });
+        $route->setMiddlewares([
+            new class implements \Psr\Http\Server\MiddlewareInterface {
+                public function process(
+                    \Psr\Http\Message\ServerRequestInterface $request,
+                    \Psr\Http\Server\RequestHandlerInterface $handler
+                ): \Psr\Http\Message\ResponseInterface {
+                    return $handler->handle($request)->withHeader('x-dispatched', 'yes');
+                }
+            },
+        ]);
+
+        $router = TestRouter::router(TestRouter::createRequest('/matched'));
+        $router->loadRoutes();
+        $route = $router->matchRequest();
+        $request = $router->getRequest();
+        $factory = new \GuzzleHttp\Psr7\HttpFactory();
+
+        $response = (new \Pecee\SimpleRouter\Dispatcher($route, $router, $factory, $factory))->handle($request);
+
+        $this->assertSame('yes', $response->getHeaderLine('x-dispatched'));
+        $this->assertSame('/matched', (string)$response->getBody());
+        TestRouter::reset();
     }
 
     public function testGet()
@@ -84,12 +177,8 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
     public function testMethodNotAllowed()
     {
         TestRouter::get('/my/test/url', 'DummyController@method1');
-
-        try {
-            TestRouter::debug('/my/test/url', 'post');
-        } catch (\Exception $e) {
-            $this->assertEquals(403, $e->getCode());
-        }
+        $response = TestRouter::router(TestRouter::createRequest('/my/test/url', 'post'))->start();
+        $this->assertSame(405, $response->getStatusCode());
     }
 
     public function testSimpleParam()
@@ -111,10 +200,10 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
     public function testFixedDomain()
     {
         $result = false;
-        TestRouter::request()->setHost('admin.world.com');
+        TestRouter::router(TestRouter::createRequest('/test', 'get', 'admin.world.com'));
 
         TestRouter::group(['domain' => 'admin.world.com'], function () use (&$result) {
-            TestRouter::get('/test', function ($subdomain = null) use (&$result) {
+            TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request, $subdomain = null) use (&$result) {
                 $result = true;
             });
         });
@@ -127,10 +216,10 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
     public function testFixedNotAllowedDomain()
     {
         $result = false;
-        TestRouter::request()->setHost('other.world.com');
+        TestRouter::router(TestRouter::createRequest('/', 'get', 'other.world.com'));
 
         TestRouter::group(['domain' => 'admin.world.com'], function () use (&$result) {
-            TestRouter::get('/', function ($subdomain = null) use (&$result) {
+            TestRouter::get('/', function (\Psr\Http\Message\ServerRequestInterface $request, $subdomain = null) use (&$result) {
                 $result = true;
             });
         });
@@ -147,10 +236,10 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
     public function testDomainAllowedRoute()
     {
         $result = false;
-        TestRouter::request()->setHost('hello.world.com');
+        TestRouter::router(TestRouter::createRequest('/test', 'get', 'hello.world.com'));
 
         TestRouter::group(['domain' => '{subdomain}.world.com'], function () use (&$result) {
-            TestRouter::get('/test', function ($subdomain = null) use (&$result) {
+            TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request, $subdomain = null) use (&$result) {
                 $result = ($subdomain === 'hello');
             });
         });
@@ -163,12 +252,12 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
 
     public function testDomainNotAllowedRoute()
     {
-        TestRouter::request()->setHost('other.world.com');
+        TestRouter::router(TestRouter::createRequest('/test', 'get', 'other.world.com'));
 
         $result = false;
 
         TestRouter::group(['domain' => '{subdomain}.world.com'], function () use (&$result) {
-            TestRouter::get('/test', function ($subdomain = null) use (&$result) {
+            TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request, $subdomain = null) use (&$result) {
                 $result = ($subdomain === 'hello');
             });
         });
@@ -181,12 +270,12 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
     
     public function testFixedSubdomainDynamicDomain()
     {
-        TestRouter::request()->setHost('other.world.com');
+        TestRouter::router(TestRouter::createRequest('/test', 'get', 'other.world.com'));
 
         $result = false;
 
         TestRouter::group(['domain' => 'other.{domain}'], function () use (&$result) {
-            TestRouter::get('/test', function ($domain = null) use (&$result) {
+            TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request, $domain = null) use (&$result) {
 
                 $result = true;
             });
@@ -200,7 +289,7 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
 
     public function testFixedSubdomainDynamicDomainParameter()
     {
-        TestRouter::request()->setHost('other.world.com');
+        TestRouter::router(TestRouter::createRequest('/test', 'get', 'other.world.com'));
 
         $result = false;
 
@@ -221,12 +310,12 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
 
     public function testWrongFixedSubdomainDynamicDomain()
     {
-        TestRouter::request()->setHost('wrong.world.com');
+        TestRouter::router(TestRouter::createRequest('/test', 'get', 'wrong.world.com'));
 
         $result = false;
 
         TestRouter::group(['domain' => 'other.{domain}'], function () use (&$result) {
-            TestRouter::get('/test', function ($domain = null) use (&$result) {
+            TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request, $domain = null) use (&$result) {
 
                 $result = true;
             });
@@ -256,7 +345,7 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
 
         $defaultVariable = null;
 
-        TestRouter::get('/my/{path}', function ($path = 'working') use (&$defaultVariable) {
+        TestRouter::get('/my/{path}', function (\Psr\Http\Message\ServerRequestInterface $request, $path = 'working') use (&$defaultVariable) {
             $defaultVariable = $path;
         });
 
@@ -271,7 +360,7 @@ class RouterRouteTest extends \PHPUnit\Framework\TestCase
 
         $defaultVariable = null;
 
-        TestRouter::get('/my/{path?}', function ($path = 'working') use (&$defaultVariable) {
+        TestRouter::get('/my/{path?}', function (\Psr\Http\Message\ServerRequestInterface $request, $path = 'working') use (&$defaultVariable) {
             $defaultVariable = $path;
         });
 

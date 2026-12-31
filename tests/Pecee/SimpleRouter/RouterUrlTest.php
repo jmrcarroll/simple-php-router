@@ -30,20 +30,20 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         });
 
         TestRouter::debugNoReset('/page/22', 'get');
-        $this->assertEquals('/page/{id?}/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/page/{id?}/', TestRouter::router()->getLoadedRoute()->getUrl());
 
         TestRouter::debugNoReset('/', 'get');
-        $this->assertEquals('/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/', TestRouter::router()->getLoadedRoute()->getUrl());
 
         $output = TestRouter::debugOutput('/test-output', 'get');
         $this->assertEquals('return value', $output);
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
     }
 
     public function testLastParameterSlash()
     {
-        TestRouter::get('/test/{param}', function ($param) {
+        TestRouter::get('/test/{param}', function (\Psr\Http\Message\ServerRequestInterface $request, $param) {
             return $param;
         })->setSettings(['includeSlash' => true]);
 
@@ -55,7 +55,7 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         $output = TestRouter::debugOutputNoReset('/test/param');
         $this->assertEquals($output, 'param');
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
     }
 
     public function testUnicodeCharacters()
@@ -65,10 +65,10 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         TestRouter::get('/test/{param}', 'DummyController@method1', ['defaultParameterRegex' => '[\w\p{L}\s\-\í]+']);
         TestRouter::debugNoReset('/cursos/listado/especialidad/cirugía local', 'get');
 
-        $this->assertEquals('/cursos/listado/{listado?}/{category?}/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/cursos/listado/{listado?}/{category?}/', TestRouter::router()->getLoadedRoute()->getUrl());
 
         TestRouter::debugNoReset('/test/Dermatología');
-        $parameters = TestRouter::request()->getLoadedRoute()->getParameters();
+        $parameters = TestRouter::router()->getLoadedRoute()->getParameters();
 
         $this->assertEquals('Dermatología', $parameters['param']);
 
@@ -76,9 +76,9 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         TestRouter::get('/kategori/økse', 'DummyController@method1', ['defaultParameterRegex' => '[\w\ø]+']);
         TestRouter::debugNoReset('/kategori/økse', 'get');
 
-        $this->assertEquals('/kategori/økse/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/kategori/økse/', TestRouter::router()->getLoadedRoute()->getUrl());
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
     }
 
     public function testOptionalParameters()
@@ -89,21 +89,21 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         TestRouter::get('/{pagina?}', 'DummyController@method1');
 
         TestRouter::debugNoReset('/aviso/optional', 'get');
-        $this->assertEquals('/aviso/{aviso}/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/aviso/{aviso}/', TestRouter::router()->getLoadedRoute()->getUrl());
 
         TestRouter::debugNoReset('/pagina/optional', 'get');
-        $this->assertEquals('/pagina/{pagina}/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/pagina/{pagina}/', TestRouter::router()->getLoadedRoute()->getUrl());
 
         TestRouter::debugNoReset('/optional', 'get');
-        $this->assertEquals('/{pagina?}/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/{pagina?}/', TestRouter::router()->getLoadedRoute()->getUrl());
 
         TestRouter::debugNoReset('/avisolegal', 'get');
-        $this->assertNotEquals('/aviso/{aviso}/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertNotEquals('/aviso/{aviso}/', TestRouter::router()->getLoadedRoute()->getUrl());
 
         TestRouter::debugNoReset('/avisolegal', 'get');
-        $this->assertEquals('/{pagina?}/', TestRouter::router()->getRequest()->getLoadedRoute()->getUrl());
+        $this->assertEquals('/{pagina?}/', TestRouter::router()->getLoadedRoute()->getUrl());
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
     }
 
     public function testSimilarUrls()
@@ -122,7 +122,7 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
             TestRouter::getUrl()->getAbsoluteUrl()
         );
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
     }
 
     public function testUrls()
@@ -160,48 +160,48 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         // Pretend to load page
         TestRouter::debugNoReset('/', 'get');
 
-        $this->assertEquals('/gadgets/iphoneinfo/', TestRouter::getUrl('gadgets.iphone'));
+        $this->assertEquals('/gadgets/iphoneinfo/', (string)TestRouter::getUrl('gadgets.iphone'));
 
-        $this->assertEquals('/api/phones/create/', TestRouter::getUrl('api.phones.create'));
+        $this->assertEquals('/api/phones/create/', (string)TestRouter::getUrl('api.phones.create'));
 
         // Should match /
-        $this->assertEquals('/', TestRouter::getUrl('home'));
+        $this->assertEquals('/', (string)TestRouter::getUrl('home'));
 
         // Should match /about/
-        $this->assertEquals('/about/', TestRouter::getUrl('DummyController@about'));
+        $this->assertEquals('/about/', (string)TestRouter::getUrl('DummyController@about'));
 
         // Should match /admin/
-        $this->assertEquals('/admin/', TestRouter::getUrl('DummyController@method2'));
+        $this->assertEquals('/admin/', (string)TestRouter::getUrl('DummyController@method2'));
 
         // Should match /admin/
-        $this->assertEquals('/admin/', TestRouter::getUrl('admin.home'));
+        $this->assertEquals('/admin/', (string)TestRouter::getUrl('admin.home'));
 
         // Should match /admin/2/
-        $this->assertEquals('/admin/2/', TestRouter::getUrl('admin.home', ['id' => 2]));
+        $this->assertEquals('/admin/2/', (string)TestRouter::getUrl('admin.home', ['id' => 2]));
 
         // Should match /admin/users/
-        $this->assertEquals('/admin/users/', TestRouter::getUrl('admin.users'));
+        $this->assertEquals('/admin/users/', (string)TestRouter::getUrl('admin.users'));
 
         // Should match /admin/users/home/
-        $this->assertEquals('/admin/users/home/', TestRouter::getUrl('admin.users@home'));
+        $this->assertEquals('/admin/users/home/', (string)TestRouter::getUrl('admin.users@home'));
 
         // Should match /cats/
-        $this->assertEquals('/cats/', TestRouter::getUrl('CatsController'));
+        $this->assertEquals('/cats/', (string)TestRouter::getUrl('CatsController'));
 
         // Should match /cats/view/
-        $this->assertEquals('/cats/view/', TestRouter::getUrl('CatsController', 'view'));
+        $this->assertEquals('/cats/view/', (string)TestRouter::getUrl('CatsController', 'view'));
 
         // Should match /cats/view/
         //$this->assertEquals('/cats/view/', TestRouter::getUrl('CatsController', ['view']));
 
         // Should match /cats/view/666
-        $this->assertEquals('/cats/view/666/', TestRouter::getUrl('CatsController@getView', ['666']));
+        $this->assertEquals('/cats/view/666/', (string)TestRouter::getUrl('CatsController@getView', ['666']));
 
         // Should match /funny/man/
-        $this->assertEquals('/funny/man/', TestRouter::getUrl('/funny/man'));
+        $this->assertEquals('/funny/man/', (string)TestRouter::getUrl('/funny/man'));
 
         // Should match /?jackdaniels=true&cola=yeah
-        $this->assertEquals('/?jackdaniels=true&cola=yeah', TestRouter::getUrl('home', null, ['jackdaniels' => 'true', 'cola' => 'yeah']));
+        $this->assertEquals('/?jackdaniels=true&cola=yeah', (string)TestRouter::getUrl('home', null, ['jackdaniels' => 'true', 'cola' => 'yeah']));
 
         TestRouter::reset();
 
@@ -209,7 +209,7 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
 
     public function testCustomRegex()
     {
-        TestRouter::request()->setHost('google.com');
+        TestRouter::router(TestRouter::createRequest('/', 'get', 'google.com'));
 
         TestRouter::get('/admin/', function () {
             return 'match';
@@ -218,16 +218,16 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         $output = TestRouter::debugOutput('/admin/asd/bec/123', 'get');
         $this->assertEquals('match', $output);
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
     }
 
     public function testCustomRegexWithParameter()
     {
-        TestRouter::request()->setHost('google.com');
+        TestRouter::router(TestRouter::createRequest('/', 'get', 'google.com'));
 
         $results = '';
 
-        TestRouter::get('/tester/{param}', function ($param = null) use ($results) {
+        TestRouter::get('/tester/{param}', function (\Psr\Http\Message\ServerRequestInterface $request, $param = null) use ($results) {
             return $results = $param;
         })->setMatch('/(.*)/i');
 
@@ -320,7 +320,7 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
 
         $this->assertEquals('\\New\\Namespace\\DummyController', $class);
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
     }
 
     public function testGroupPrefix()
@@ -346,11 +346,11 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
 
         TestRouter::group(['prefix' => '/lang/{lang}'], function () use (&$result) {
 
-            TestRouter::get('/horse/{horseType}', function ($horseType) use (&$result) {
+            TestRouter::get('/horse/{horseType}', function (\Psr\Http\Message\ServerRequestInterface $request, $horseType) use (&$result) {
                 $result = false;
             });
 
-            TestRouter::get('/user/{userId}', function ($userId) use (&$result) {
+            TestRouter::get('/user/{userId}', function (\Psr\Http\Message\ServerRequestInterface $request, $userId) use (&$result) {
                 $result = $userId;
             });
         });
@@ -369,7 +369,7 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
 
         TestRouter::group(['prefix' => '/lang/{lang}'], function ($language) use (&$result) {
 
-            TestRouter::get('/test', function ($language) use (&$result) {
+            TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request, $language) use (&$result) {
                 $result = $language;
             });
 
@@ -390,7 +390,7 @@ class RouterUrlTest extends \PHPUnit\Framework\TestCase
         TestRouter::group(['prefix' => '/lang/{lang}'], function ($language) use (&$result) {
 
             TestRouter::group(['prefix' => '/admin'], function ($language) use (&$result) {
-                TestRouter::get('/test', function ($language) use (&$result) {
+                TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request, $language) use (&$result) {
                     $result = $language;
                 });
             });

@@ -5,6 +5,7 @@ namespace Pecee\SimpleRouter\Route;
 use Pecee\Http\Request;
 use Pecee\Http\Url;
 use Pecee\SimpleRouter\SimpleRouter;
+use Psr\Http\Message\ServerRequestInterface;
 
 class RouteResource extends LoadableRoute implements IControllerRoute
 {
@@ -90,8 +91,8 @@ class RouteResource extends LoadableRoute implements IControllerRoute
             $domains = $group->getDomains();
 
             if (count($domains) !== 0) {
-                if(in_array(SimpleRouter::request()->getHost(), $domains, true) === true) {
-                    $url = '//' . SimpleRouter::request()->getHost() . $url;
+                if(in_array(SimpleRouter::request()->getUri()->getHost(), $domains, true) === true) {
+                    $url = '//' . SimpleRouter::request()->getUri()->getHost() . $url;
                 } else {
                     $url = '//' . $domains[0] . $url;
                 }
@@ -112,7 +113,7 @@ class RouteResource extends LoadableRoute implements IControllerRoute
         return true;
     }
 
-    public function matchRoute(string $url, Request $request): bool
+    public function matchRoute(string $url, ServerRequestInterface $request): bool
     {
         if ($this->matchGroup($url, $request) === false) {
             return false;
@@ -141,7 +142,7 @@ class RouteResource extends LoadableRoute implements IControllerRoute
         // Remove action parameter
         unset($this->parameters['action']);
 
-        $method = $request->getMethod();
+        $method = strtolower($request->getMethod());
 
         // Delete
         if ($method === Request::REQUEST_TYPE_DELETE && $id !== null) {

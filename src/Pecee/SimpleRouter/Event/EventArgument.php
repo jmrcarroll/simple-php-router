@@ -3,8 +3,8 @@
 namespace Pecee\SimpleRouter\Event;
 
 use InvalidArgumentException;
-use Pecee\Http\Request;
 use Pecee\SimpleRouter\Router;
+use Psr\Http\Message\ServerRequestInterface;
 
 class EventArgument implements IEventArgument
 {
@@ -64,9 +64,9 @@ class EventArgument implements IEventArgument
     /**
      * Get the request instance
      *
-     * @return Request
+     * @return ServerRequestInterface
      */
-    public function getRequest(): Request
+    public function getRequest(): ServerRequestInterface
     {
         return $this->getRouter()->getRequest();
     }

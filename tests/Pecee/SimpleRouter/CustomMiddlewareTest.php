@@ -26,7 +26,7 @@ class CustomMiddlewareTest extends \PHPUnit\Framework\TestCase
 
         $_SERVER['remote-addr'] = '8.8.4.4';
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
 
         TestRouter::group(['middleware' => IpRestrictMiddleware::class], function() {
             TestRouter::get('/fail', 'DummyController@method1');
@@ -44,7 +44,7 @@ class CustomMiddlewareTest extends \PHPUnit\Framework\TestCase
 
         $_SERVER['remote-addr'] = '6.6.6.6';
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
 
         TestRouter::group(['middleware' => IpRestrictMiddleware::class], function() {
             TestRouter::get('/success', 'DummyController@method1');
@@ -56,7 +56,7 @@ class CustomMiddlewareTest extends \PHPUnit\Framework\TestCase
 
         $_SERVER['remote-addr'] = '8.8.2.2';
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
 
         TestRouter::group(['middleware' => IpRestrictMiddleware::class], function() {
             TestRouter::get('/success', 'DummyController@method1');

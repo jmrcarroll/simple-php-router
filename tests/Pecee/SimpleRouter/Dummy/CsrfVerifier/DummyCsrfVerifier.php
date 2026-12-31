@@ -11,7 +11,7 @@ class DummyCsrfVerifier extends \Pecee\Http\Middleware\BaseCsrfVerifier {
         '/exclude-all/include-page',
     ];
 
-    public function testSkip(\Pecee\Http\Request $request) {
+    public function testSkip(\Psr\Http\Message\ServerRequestInterface $request) {
         return $this->skip($request);
     }
 

@@ -2,18 +2,18 @@
 
 namespace Pecee\SimpleRouter\Route;
 
-use Pecee\Http\Request;
 use Pecee\SimpleRouter\Handlers\IExceptionHandler;
+use Psr\Http\Message\ServerRequestInterface;
 
 interface IGroupRoute extends IRoute
 {
     /**
      * Method called to check if a domain matches
      *
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @return bool
      */
-    public function matchDomain(Request $request): bool;
+    public function matchDomain(ServerRequestInterface $request): bool;
 
     /**
      * Add exception handler

@@ -15,16 +15,21 @@ class RequestTest extends \PHPUnit\Framework\TestCase
 
         $_SERVER[$name] = $value;
 
-        $router = TestRouter::router();
-        $router->reset();
-
-        $request = $router->getRequest();
+        $request = new \Pecee\Http\Request(
+            $_SERVER,
+            [],
+            $_SERVER['REQUEST_URI'] ?? '/',
+            \Pecee\Http\RequestMethods::GET,
+            $_GET ?? [],
+            $_POST ?? [],
+            $_FILES ?? []
+        );
 
         $callback($request);
 
         // Reset everything
         $_SERVER[$name] = null;
-        $router->reset();
+        TestRouter::reset();
     }
 
     public function testContentTypeParse()
@@ -77,6 +82,30 @@ class RequestTest extends \PHPUnit\Framework\TestCase
             $this->assertEquals(null, $request->getIp(true));
         });
 
+    }
+
+    public function testRequestUsesProvidedParameters()
+    {
+        $factory = new \GuzzleHttp\Psr7\HttpFactory();
+        $request = $factory->createServerRequest(
+            'POST',
+            'https://server.example/provided?from=uri'
+        )->withHeader('Content-Type', 'application/json')
+            ->withHeader('X-Test', 'provided')
+            ->withQueryParams(['query' => 'provided'])
+            ->withParsedBody(['body' => 'provided']);
+
+        $this->assertSame('server.example', $request->getUri()->getHost());
+        $this->assertSame('/provided', $request->getUri()->getPath());
+        $this->assertSame('POST', $request->getMethod());
+        $this->assertSame('application/json', $request->getHeaderLine('content-type'));
+        $this->assertSame('provided', $request->getHeaderLine('x-test'));
+
+        $router = new \Pecee\SimpleRouter\Router($request, $factory, $factory);
+        $this->assertSame($request, $router->getRequest());
+        $this->assertSame(['query' => 'provided'], $router->getUrl()->getParams());
+        $router->reset();
+        $this->assertSame($request, $router->getRequest());
     }
 
     // TODO: implement more test-cases

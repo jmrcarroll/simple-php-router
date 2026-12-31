@@ -2,11 +2,11 @@
 
 namespace Pecee\SimpleRouter\Route;
 
-use Pecee\Http\Request;
 use Pecee\SimpleRouter\Exceptions\ClassNotFoundHttpException;
 use Pecee\SimpleRouter\Exceptions\NotFoundHttpException;
 use Pecee\SimpleRouter\Router;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 abstract class Route implements IRoute
 {
@@ -54,12 +54,12 @@ abstract class Route implements IRoute
     /**
      * Render route
      *
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @param Router $router
      * @return string|null
      * @throws NotFoundHttpException
      */
-    public function renderRoute(Request $request, Router $router): string | ResponseInterface | null
+    public function renderRoute(ServerRequestInterface $request, Router $router, bool $includeRequest = true): string | ResponseInterface | null
     {
         $router->debug('Starting rendering route "%s"', get_class($this));
 
@@ -80,6 +80,10 @@ abstract class Route implements IRoute
             $parameters = array_filter($parameters, static function ($var): bool {
                 return ($var !== null);
             });
+        }
+
+        if ($includeRequest) {
+            $parameters = array_merge([$request], array_values($parameters));
         }
 
         /* Render callback function */
@@ -118,7 +122,7 @@ abstract class Route implements IRoute
         return $router->getClassLoader()->loadClassMethod($class, $method, $parameters);
     }
 
-    protected function parseParameters($route, $url, Request $request, $parameterRegex = null): ?array
+    protected function parseParameters($route, $url, ServerRequestInterface $request, $parameterRegex = null): ?array
     {
         $regex = (strpos($route, $this->paramModifiers[0]) === false) ? null :
             sprintf
@@ -164,7 +168,7 @@ abstract class Route implements IRoute
         }
 
         // Get name of last param
-        if (trim($urlRegex) === '' || (bool)preg_match(sprintf($this->urlRegex, $urlRegex), $url, $matches) === false) {
+        if (trim($urlRegex) === '' || preg_match(sprintf($this->urlRegex, $urlRegex), $url, $matches) !== 1) {
             return null;
         }
 
@@ -177,7 +181,7 @@ abstract class Route implements IRoute
             $lastParams = [];
 
             /* Only take matched parameters with name */
-            $originalPath = $request->getUrl()->getOriginalPath();
+            $originalPath = $request->getUri()->getPath();
             foreach ((array)$parameters[1] as $i => $name) {
 
                 // Ignore parent parameters
@@ -188,7 +192,7 @@ abstract class Route implements IRoute
 
                 // If last parameter and slash parameter is enabled, use slash according to original path (non sanitized version)
                 $lastParameter = $this->paramModifiers[0] . $name . $this->paramModifiers[1] . '/';
-                if ($this->slashParameterEnabled && ($i === count($parameters[1]) - 1) && (substr_compare($route, $lastParameter, -strlen($lastParameter)) === 0) && $originalPath[strlen($originalPath) - 1] === '/') {
+                if ($this->slashParameterEnabled && ($i === count($parameters[1]) - 1) && (substr_compare($route, $lastParameter, -strlen($lastParameter)) === 0) && str_ends_with($originalPath, '/')) {
                     $matches[$name] .= '/';
                 }
 

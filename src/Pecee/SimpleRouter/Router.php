@@ -3,10 +3,10 @@
 namespace Pecee\SimpleRouter;
 
 use Exception;
+use LogicException;
 use Pecee\Exceptions\InvalidArgumentException;
-use Pecee\Http\Exceptions\MalformedUrlException;
 use Pecee\Http\Middleware\BaseCsrfVerifier;
-use Pecee\Http\Request;
+use Pecee\Http\Middleware\CorsHandler;
 use Pecee\Http\Url;
 use Pecee\SimpleRouter\ClassLoader\ClassLoader;
 use Pecee\SimpleRouter\ClassLoader\IClassLoader;
@@ -20,16 +20,21 @@ use Pecee\SimpleRouter\Route\IGroupRoute;
 use Pecee\SimpleRouter\Route\ILoadableRoute;
 use Pecee\SimpleRouter\Route\IPartialGroupRoute;
 use Pecee\SimpleRouter\Route\IRoute;
+use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Message\StreamFactoryInterface;
 
 class Router
 {
 
     /**
      * Current request
-     * @var Request
+     * @var ServerRequestInterface
      */
-    protected Request $request;
+    protected ?ServerRequestInterface $request;
+    protected ResponseFactoryInterface $responseFactory;
+    protected StreamFactoryInterface $streamFactory;
 
     /**
      * Defines if a route is currently being processed.
@@ -79,6 +84,7 @@ class Router
      * @var array
      */
     protected array $exceptionHandlers = [];
+    protected array $registeredExceptionHandlers = [];
 
     /**
      * List of loaded exception that has been loaded.
@@ -125,37 +131,57 @@ class Router
      */
     protected bool $renderMultipleRoutes = false;
 
+    protected bool $methodNotAllowed = false;
+    protected array $allowedMethods = [];
+
+    protected int $matchedRouteIndex = -1;
+
+    protected ?string $rewriteUrl = null;
+    protected ?ILoadableRoute $rewriteRoute = null;
+    protected bool $hasPendingRewrite = false;
+    protected array $loadedRoutes = [];
+    protected array $pendingRouteEvents = [];
+    protected CorsHandler $corsHandler;
+
     /**
      * Router constructor.
      */
-    public function __construct()
+    public function __construct(
+        ?ServerRequestInterface $request,
+        ResponseFactoryInterface $responseFactory,
+        StreamFactoryInterface $streamFactory
+    )
     {
+        $this->request = $request;
+        $this->responseFactory = $responseFactory;
+        $this->streamFactory = $streamFactory;
+        $this->corsHandler = new CorsHandler();
         $this->reset();
     }
 
     /**
-     * Resets the router by reloading request and clearing all routes and data.
+     * Clears all routes and data while retaining the current request.
      */
     public function reset(): void
     {
         $this->debugStartTime = microtime(true);
         $this->isProcessingRoute = false;
-
-        try {
-            $this->request = new Request();
-        } catch (MalformedUrlException $e) {
-            $this->debug(sprintf('Invalid request-uri url: %s', $e->getMessage()));
-        }
+        $this->rewriteUrl = null;
+        $this->rewriteRoute = null;
+        $this->hasPendingRewrite = false;
+        $this->loadedRoutes = [];
 
         $this->routes = [];
         $this->bootManagers = [];
         $this->routeStack = [];
         $this->processedRoutes = [];
         $this->exceptionHandlers = [];
+        $this->registeredExceptionHandlers = [];
         $this->loadedExceptionHandlers = [];
         $this->eventHandlers = [];
         $this->debugList = [];
         $this->csrfVerifier = null;
+        $this->corsHandler = new CorsHandler();
         $this->classLoader = new ClassLoader();
     }
 
@@ -166,10 +192,15 @@ class Router
      */
     public function addRoute(IRoute $route): IRoute
     {
-        $this->fireEvents(EventHandler::EVENT_ADD_ROUTE, [
+        $eventArguments = [
             'route' => $route,
             'isSubRoute' => $this->isProcessingRoute,
-        ]);
+        ];
+        if ($this->request === null) {
+            $this->pendingRouteEvents[] = $eventArguments;
+        } else {
+            $this->fireEvents(EventHandler::EVENT_ADD_ROUTE, $eventArguments);
+        }
 
         /*
          * If a route is currently being processed, that means that the route being added are rendered from the parent
@@ -193,7 +224,7 @@ class Router
     protected function renderAndProcess(IRoute $route): void
     {
         $this->isProcessingRoute = true;
-        $route->renderRoute($this->request, $this);
+        $route->renderRoute($this->getRequest(), $this, false);
         $this->isProcessingRoute = false;
 
         if (count($this->routeStack) !== 0) {
@@ -219,13 +250,13 @@ class Router
         $this->debug('Processing routes');
 
         // Stop processing routes if no valid route is found.
-        if ($this->request->getRewriteRoute() === null && $this->request->getUrl()->getOriginalUrl() === '') {
+        if ($this->rewriteRoute === null && (string)$this->getRequest()->getUri() === '') {
             $this->debug('Halted route-processing as no valid route was found');
 
             return;
         }
 
-        $url = $this->request->getRewriteUrl() ?? $this->request->getUrl()->getPath();
+        $url = $this->rewriteUrl ?? $this->getRequestPath();
 
         // Loop through each route-request
         foreach ($routes as $route) {
@@ -240,7 +271,7 @@ class Router
             /* @var $route IGroupRoute */
             if ($route instanceof IGroupRoute) {
 
-                if ($route->matchRoute($url, $this->request) === true) {
+                if ($route->matchRoute($url, $this->getRequest()) === true) {
 
                     /* Add exception handlers */
                     if (count($route->getExceptionHandlers()) !== 0) {
@@ -286,7 +317,9 @@ class Router
      */
     public function loadRoutes(): void
     {
+        $this->getRequest();
         $this->debug('Loading routes');
+        $this->exceptionHandlers = $this->registeredExceptionHandlers;
 
         $this->fireEvents(EventHandler::EVENT_LOAD_ROUTES, [
             'routes' => $this->routes,
@@ -312,7 +345,7 @@ class Router
             ]);
 
             /* Render bootmanager */
-            $manager->boot($this, $this->request);
+            $manager->boot($this, $this->getRequest());
 
             $this->debug('Finished rendering bootmanager "%s"', $className);
         }
@@ -323,38 +356,25 @@ class Router
     /**
      * Start the routing
      *
-     * @return string|null
+     * @return ResponseInterface|null
      * @throws NotFoundHttpException
      * @throws \Pecee\Http\Middleware\Exceptions\TokenMismatchException
      * @throws HttpException
      * @throws Exception
      */
-    public function start(): string|ResponseInterface|null
+    public function start(): ResponseInterface
     {
+        $this->getRequest();
         $this->debug('Router starting');
 
         $this->fireEvents(EventHandler::EVENT_INIT);
 
         $this->loadRoutes();
 
-        if ($this->csrfVerifier !== null) {
-
-            $this->fireEvents(EventHandler::EVENT_RENDER_CSRF, [
-                'csrfVerifier' => $this->csrfVerifier,
-            ]);
-
-            try {
-                /* Verify csrf token for request */
-                $this->csrfVerifier->handle($this->request);
-            } catch (Exception $e) {
-                return $this->handleException($e);
-            }
-        }
-
         $output = $this->routeRequest();
 
         $this->fireEvents(EventHandler::EVENT_LOAD, [
-            'loadedRoutes' => $this->getRequest()->getLoadedRoutes(),
+            'loadedRoutes' => $this->getLoadedRoutes(),
         ]);
 
         $this->debug('Routing complete');
@@ -365,106 +385,244 @@ class Router
     /**
      * Routes the request
      *
-     * @return string|null
+     * @return ResponseInterface
      * @throws HttpException
      * @throws Exception
      */
-    public function routeRequest(): string|ResponseInterface|null
+    public function routeRequest(?string $url = null): ResponseInterface
     {
+        $this->getRequest();
         $this->debug('Routing request');
 
-        $methodNotAllowed = null;
-
         try {
-            $url = $this->request->getRewriteUrl() ?? $this->request->getUrl()->getPath();
+            $url ??= $this->getRequestPath();
+            $this->methodNotAllowed = false;
+            $this->allowedMethods = [];
+            $startIndex = 0;
+            $output = null;
 
-            /* @var $route ILoadableRoute */
-            foreach ($this->processedRoutes as $key => $route) {
+            while (($route = $this->matchRequest($startIndex, $url)) !== null) {
+                $key = $this->matchedRouteIndex;
+                if ($key < 0) {
+                    break;
+                }
+                $startIndex = $key + 1;
 
-                $this->debug('Matching route "%s"', get_class($route));
+                $this->fireEvents(EventHandler::EVENT_RENDER_MIDDLEWARES, [
+                    'route' => $route,
+                    'middlewares' => $route->getMiddlewares(),
+                ]);
 
-                /* Add current processing route to constants */
-                $this->currentProcessingRoute = $route;
+                $rewriteOutput = $this->handleRouteRewrite((string)$key, $url);
+                if ($rewriteOutput !== null) {
+                    return $rewriteOutput;
+                }
 
-                /* If the route matches */
-                if ($route->matchRoute($url, $this->request) === true) {
+                $this->loadedRoutes[] = $route;
+                $this->fireEvents(EventHandler::EVENT_RENDER_ROUTE, [
+                    'route' => $route,
+                ]);
 
-                    $this->fireEvents(EventHandler::EVENT_MATCH_ROUTE, [
-                        'route' => $route,
+                $middlewares = [];
+                $middlewares[] = $this->corsHandler;
+                if ($this->csrfVerifier !== null) {
+                    $this->fireEvents(EventHandler::EVENT_RENDER_CSRF, [
+                        'csrfVerifier' => $this->csrfVerifier,
                     ]);
+                    $middlewares[] = $this->csrfVerifier;
+                }
+                $routeOutput = (new Dispatcher(
+                    $route,
+                    $this,
+                    $this->responseFactory,
+                    $this->streamFactory,
+                    false,
+                    $middlewares
+                ))->handle($this->getRequest());
 
-                    /* Check if request method matches */
-                    if (count($route->getRequestMethods()) !== 0 && in_array($this->request->getMethod(), $route->getRequestMethods(), true) === false) {
-                        $this->debug('Method "%s" not allowed', $this->request->getMethod());
+                $rewriteOutput = $this->handleRouteRewrite((string)$key, $url);
+                if ($rewriteOutput !== null) {
+                    return $rewriteOutput;
+                }
 
-                        // Only set method not allowed is not already set
-                        if ($methodNotAllowed === null) {
-                            $methodNotAllowed = true;
-                        }
+                if ($this->renderMultipleRoutes === false) {
+                    return $routeOutput;
+                }
 
-                        continue;
-                    }
-
-                    $this->fireEvents(EventHandler::EVENT_RENDER_MIDDLEWARES, [
-                        'route' => $route,
-                        'middlewares' => $route->getMiddlewares(),
-                    ]);
-
-                    $response = $route->loadMiddleware($this->request, $this);
-
-                    if ($response instanceof ResponseInterface) {
-                        return $response;
-                    }
-
-                    $output = $this->handleRouteRewrite($key, $url);
-                    if ($output !== null) {
-                        return $output;
-                    }
-
-                    $methodNotAllowed = false;
-
-                    $this->request->addLoadedRoute($route);
-
-                    $this->fireEvents(EventHandler::EVENT_RENDER_ROUTE, [
-                        'route' => $route,
-                    ]);
-
-                    $routeOutput = $route->renderRoute($this->request, $this);
-
-                    if ($this->renderMultipleRoutes === true) {
-                        if ($routeOutput !== null && $routeOutput !== '') {
-                            return $routeOutput;
-                        }
-
-                        $output = $this->handleRouteRewrite($key, $url);
-                        if ($output !== null) {
-                            return $output;
-                        }
-                    } else {
-                        $output = $this->handleRouteRewrite($key, $url);
-
-                        return $output ?? $routeOutput;
-                    }
+                if ((string)$routeOutput->getBody() !== '') {
+                    $output = $routeOutput;
                 }
             }
-
         } catch (Exception $e) {
-            return $this->handleException($e);
+            return $this->withCors($this->handleException($e));
         }
 
-        if ($methodNotAllowed === true) {
-            $message = sprintf('Route "%s" or method "%s" not allowed.', $this->request->getUrl()->getPath(), $this->request->getMethod());
-            return $this->handleException(new NotFoundHttpException($message, 403));
+        if (count($this->loadedRoutes) === 0) {
+            return $this->withCors($this->handleUnmatchedRoute());
         }
 
-        if (count($this->request->getLoadedRoutes()) === 0) {
+        return $this->withCors($output ?? $this->responseFactory->createResponse());
+    }
 
-            $rewriteUrl = $this->request->getRewriteUrl();
+    /**
+     * Load routes for the supplied request and return the matched route without executing it.
+     */
+    public function resolve(ServerRequestInterface $request): ?ILoadableRoute
+    {
+        $this->setRequest($request);
+        $this->debug('Resolving request');
+        foreach ($this->routes as $route) {
+            SimpleRouter::addDefaultNamespace($route);
+        }
+        $this->fireEvents(EventHandler::EVENT_INIT);
+        $this->loadRoutes();
+
+        return $this->matchRequest();
+    }
+
+    /**
+     * Execute a route returned by resolve().
+     */
+    public function dispatch(?ILoadableRoute $route): ResponseInterface
+    {
+        $this->getRequest();
+        try {
+            if ($route === null) {
+                $response = $this->withCors($this->handleUnmatchedRoute());
+            } else {
+                $key = (string)$this->matchedRouteIndex;
+                $url = $this->rewriteUrl ?? $this->getRequestPath();
+                $this->fireEvents(EventHandler::EVENT_RENDER_MIDDLEWARES, [
+                    'route' => $route,
+                    'middlewares' => $route->getMiddlewares(),
+                ]);
+
+                $rewriteOutput = $this->handleRouteRewrite($key, $url);
+                if ($rewriteOutput !== null) {
+                    $response = $rewriteOutput;
+                } else {
+                    $this->loadedRoutes[] = $route;
+                    $this->fireEvents(EventHandler::EVENT_RENDER_ROUTE, ['route' => $route]);
+
+                    $middlewares = [];
+                    $middlewares[] = $this->corsHandler;
+                    if ($this->csrfVerifier !== null) {
+                        $this->fireEvents(EventHandler::EVENT_RENDER_CSRF, [
+                            'csrfVerifier' => $this->csrfVerifier,
+                        ]);
+                        $middlewares[] = $this->csrfVerifier;
+                    }
+
+                    $response = (new Dispatcher(
+                        $route,
+                        $this,
+                        $this->responseFactory,
+                        $this->streamFactory,
+                        false,
+                        $middlewares
+                    ))->handle($this->getRequest());
+
+                    $response = $this->handleRouteRewrite($key, $url) ?? $response;
+                }
+            }
+        } catch (Exception $e) {
+            $response = $this->withCors($this->handleException($e));
+        }
+
+        if (strtoupper($this->getRequest()->getMethod()) === 'HEAD') {
+            $response = $response->withBody($this->streamFactory->createStream(''));
+        }
+        $this->fireEvents(EventHandler::EVENT_LOAD, ['loadedRoutes' => $this->getLoadedRoutes()]);
+        return $response;
+    }
+
+    /**
+     * Find and return the first route matching the request path and method.
+     */
+    public function matchRequest(int $startIndex = 0, ?string $url = null): ?ILoadableRoute
+    {
+        $this->methodNotAllowed = false;
+        $this->allowedMethods = [];
+        $this->matchedRouteIndex = -1;
+        $url ??= $this->rewriteUrl ?? $this->getRequestPath();
+        $headFallback = null;
+        $headFallbackIndex = -1;
+
+        foreach ($this->processedRoutes as $index => $route) {
+            if ($index < $startIndex) {
+                continue;
+            }
+            $this->debug('Matching route "%s"', get_class($route));
+            $this->currentProcessingRoute = $route;
+
+            if ($route->matchRoute($url, $this->getRequest()) === false) {
+                continue;
+            }
+
+            $this->fireEvents(EventHandler::EVENT_MATCH_ROUTE, [
+                'route' => $route,
+            ]);
+
+            $routeMethods = $route->getRequestMethods();
+            $normalizedRouteMethods = array_map('strtolower', $routeMethods);
+            $requestMethod = strtolower($this->getRequest()->getMethod());
+            if ($normalizedRouteMethods !== [] && in_array($requestMethod, $normalizedRouteMethods, true) === false) {
+                if ($requestMethod === 'head' && in_array('get', $normalizedRouteMethods, true)) {
+                    if ($headFallback === null) {
+                        $headFallback = $route;
+                        $headFallbackIndex = $index;
+                    }
+                    $this->addAllowedMethods($routeMethods);
+                    continue;
+                }
+
+                $this->debug('Method "%s" not allowed', $this->getRequest()->getMethod());
+                $this->methodNotAllowed = true;
+                $this->addAllowedMethods($routeMethods);
+                continue;
+            }
+
+            $this->methodNotAllowed = false;
+            $this->matchedRouteIndex = $index;
+            return $route;
+        }
+
+        if ($headFallback !== null) {
+            $this->methodNotAllowed = false;
+            $this->matchedRouteIndex = $headFallbackIndex;
+            return $headFallback;
+        }
+
+        return null;
+    }
+
+    protected function handleUnmatchedRoute(): ResponseInterface
+    {
+        if ($this->methodNotAllowed === true) {
+            if (strtoupper($this->getRequest()->getMethod()) === 'OPTIONS') {
+                $response = $this->responseFactory->createResponse(204);
+                if ($this->allowedMethods !== []) {
+                    $response = $response->withHeader('Allow', implode(', ', $this->allowedMethods));
+                }
+                return $response;
+            }
+
+            $message = sprintf('Route "%s" or method "%s" not allowed.', $this->getRequestPath(), $this->getRequest()->getMethod());
+            $response = $this->handleException(new NotFoundHttpException($message, 405));
+            if ($response->getStatusCode() === 405 && $this->allowedMethods !== []) {
+                return $response->withHeader('Allow', implode(', ', $this->allowedMethods));
+            }
+            return $response;
+        }
+
+        if (count($this->loadedRoutes) === 0) {
+
+            $rewriteUrl = $this->rewriteUrl;
 
             if ($rewriteUrl !== null) {
-                $message = sprintf('Route not found: "%s" (rewrite from: "%s")', $rewriteUrl, $this->request->getUrl()->getPath());
+                $message = sprintf('Route not found: "%s" (rewrite from: "%s")', $rewriteUrl, $this->getRequestPath());
             } else {
-                $message = sprintf('Route not found: "%s"', $this->request->getUrl()->getPath());
+                $message = sprintf('Route not found: "%s"', $this->getRequestPath());
             }
 
             $this->debug($message);
@@ -472,7 +630,39 @@ class Router
             return $this->handleException(new NotFoundHttpException($message, 404));
         }
 
-        return null;
+        return $this->responseFactory->createResponse();
+    }
+
+    protected function addAllowedMethods(array $methods): void
+    {
+        $methods = array_map('strtoupper', $methods);
+        if (in_array('GET', $methods, true)) {
+            $methods[] = 'HEAD';
+        }
+        $methods[] = 'OPTIONS';
+
+        $this->allowedMethods = array_values(array_unique(array_merge($this->allowedMethods, $methods)));
+    }
+
+    protected function withCors(ResponseInterface $response): ResponseInterface
+    {
+        $terminalHandler = new class($response) implements \Psr\Http\Server\RequestHandlerInterface {
+            public function __construct(private ResponseInterface $response)
+            {
+            }
+
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return $this->response;
+            }
+        };
+
+        $response = $this->corsHandler->process($this->getRequest(), $terminalHandler);
+        if (strtoupper($this->getRequest()->getMethod()) === 'HEAD') {
+            return $response->withBody($this->streamFactory->createStream(''));
+        }
+
+        return $response;
     }
 
     /**
@@ -480,48 +670,49 @@ class Router
      *
      * @param string $key
      * @param string $url
-     * @return string|null
+     * @return ResponseInterface|null
      * @throws HttpException
      * @throws Exception
      */
-    protected function handleRouteRewrite(string $key, string $url): string|ResponseInterface|null
+    protected function handleRouteRewrite(string $key, string $url): ?ResponseInterface
     {
         /* If the request has changed */
-        if ($this->request->hasPendingRewrite() === false) {
+        if ($this->hasPendingRewrite === false) {
             return null;
         }
 
-        $route = $this->request->getRewriteRoute();
+        $route = $this->rewriteRoute;
 
         if ($route !== null) {
             /* Add rewrite route */
             $this->processedRoutes[] = $route;
         }
 
-        if ($this->request->getRewriteUrl() !== $url) {
+        if ($this->rewriteUrl !== $url) {
 
             unset($this->processedRoutes[$key]);
 
-            $this->request->setHasPendingRewrite(false);
+            $this->hasPendingRewrite = false;
 
             $this->fireEvents(EventHandler::EVENT_REWRITE, [
-                'rewriteUrl' => $this->request->getRewriteUrl(),
-                'rewriteRoute' => $this->request->getRewriteRoute(),
+                'rewriteUrl' => $this->rewriteUrl,
+                'rewriteRoute' => $this->rewriteRoute,
             ]);
 
-            return $this->routeRequest();
+            return $this->routeRequest($this->rewriteUrl);
         }
 
+        $this->hasPendingRewrite = false;
         return null;
     }
 
     /**
      * @param Exception $e
-     * @return string|null
+     * @return ResponseInterface
      * @throws Exception
      * @throws HttpException
      */
-    protected function handleException(Exception $e): ?string
+    protected function handleException(Exception $e): ResponseInterface
     {
         $this->debug('Starting exception handling for "%s"', get_class($e));
 
@@ -532,6 +723,9 @@ class Router
 
         /* @var $handler IExceptionHandler */
         foreach (array_reverse($this->exceptionHandlers) as $key => $handler) {
+            if (isset($this->loadedExceptionHandlers[$key])) {
+                continue;
+            }
 
             if (is_object($handler) === false) {
                 $handler = new $handler();
@@ -549,37 +743,69 @@ class Router
                 throw new HttpException('Exception handler must implement the IExceptionHandler interface.', 500);
             }
 
+            ob_start();
             try {
                 $this->debug('Start rendering exception handler');
-                $handler->handleError($this->request, $e);
+                $response = $handler->handleError($this->getRequest(), $e);
                 $this->debug('Finished rendering exception-handler');
+                $output = ob_get_clean();
 
-                if (isset($this->loadedExceptionHandlers[$key]) === false && $this->request->hasPendingRewrite() === true) {
+                if ($response instanceof ResponseInterface) {
+                    return $response;
+                }
+
+                if (isset($this->loadedExceptionHandlers[$key]) === false && $this->hasPendingRewrite === true) {
 
                     $this->loadedExceptionHandlers[$key] = $handler;
 
                     $this->debug('Exception handler contains rewrite, reloading routes');
 
                     $this->fireEvents(EventHandler::EVENT_REWRITE, [
-                        'rewriteUrl' => $this->request->getRewriteUrl(),
-                        'rewriteRoute' => $this->request->getRewriteRoute(),
+                        'rewriteUrl' => $this->rewriteUrl,
+                        'rewriteRoute' => $this->rewriteRoute,
                     ]);
 
-                    if ($this->request->getRewriteRoute() !== null) {
-                        $this->processedRoutes[] = $this->request->getRewriteRoute();
+                    if ($this->rewriteRoute !== null) {
+                        $this->processedRoutes[] = $this->rewriteRoute;
                     }
 
-                    return $this->routeRequest();
+                    $this->hasPendingRewrite = false;
+                    return $this->routeRequest($this->rewriteUrl);
                 }
 
-            } catch (Exception $e) {
-
+                if ($output !== false && $output !== '') {
+                    $status = $e->getCode() >= 400 && $e->getCode() <= 599 ? $e->getCode() : 500;
+                    return $this->responseFactory->createResponse($status)
+                        ->withBody($this->streamFactory->createStream($output));
+                }
+            } catch (Exception $handlerException) {
+                ob_end_clean();
+                throw $handlerException;
             }
 
             $this->debug('Finished processing');
         }
 
-        $this->debug('Finished exception handling - exception not handled, throwing');
+        if ($this->hasPendingRewrite === true && $this->rewriteUrl !== null) {
+            if ($this->rewriteRoute !== null) {
+                $this->processedRoutes[] = $this->rewriteRoute;
+            }
+            $this->hasPendingRewrite = false;
+            $this->fireEvents(EventHandler::EVENT_REWRITE, [
+                'rewriteUrl' => $this->rewriteUrl,
+                'rewriteRoute' => $this->rewriteRoute,
+            ]);
+
+            return $this->routeRequest($this->rewriteUrl);
+        }
+
+        $this->debug('Finished exception handling - no handler produced a response');
+        if (get_class($e) === NotFoundHttpException::class) {
+            $status = $e->getCode() >= 400 && $e->getCode() <= 599 ? $e->getCode() : 404;
+            return $this->responseFactory->createResponse($status)
+                ->withBody($this->streamFactory->createStream($e->getMessage()));
+        }
+
         throw $e;
     }
 
@@ -681,22 +907,23 @@ class Router
             return new Url('/');
         }
 
-        /* Only merge $_GET when all parameters are null */
-        $getParams = ($name === null && $parameters === null && $getParams === null) ? $_GET : (array)$getParams;
+        /* Only merge request query parameters when all parameters are null */
+        $getParams = ($name === null && $parameters === null && $getParams === null)
+            ? $this->getRequest()->getQueryParams()
+            : (array)$getParams;
 
         /* Return current route if no options has been specified */
         if ($name === null && $parameters === null) {
-            return $this->request
-                ->getUrlCopy()
+            return $this->getUrlCopy()
                 ->setParams($getParams);
         }
 
-        $loadedRoute = $this->request->getLoadedRoute();
+        $loadedRoute = $this->getLoadedRoute();
 
         /* If nothing is defined and a route is loaded we use that */
         if ($name === null && $loadedRoute !== null) {
             return $loadedRoute->findUrl($loadedRoute->getMethod(), $parameters, $name)
-                ->completeFrom($this->request->getUrlCopy())
+                ->completeFrom($this->getUrlCopy())
                 ->setParams($getParams);
         }
 
@@ -706,7 +933,7 @@ class Router
 
             if ($route !== null) {
                 return $route->findUrl($route->getMethod(), $parameters, $name)
-                    ->completeFrom($this->request->getUrlCopy())
+                    ->completeFrom($this->getUrlCopy())
                     ->setParams($getParams);
             }
         }
@@ -724,13 +951,13 @@ class Router
                 if ($processedRoute->hasName($controller) === true) {
                     $url = $processedRoute->findUrl($method, $parameters, $name);
 
-                    return $url->completeFrom($this->request->getUrlCopy())->setParams($getParams);
+                    return $url->completeFrom($this->getUrlCopy())->setParams($getParams);
                 }
 
                 /* Check if the route controller is equal to the name */
                 if ($processedRoute instanceof IControllerRoute && strtolower($processedRoute->getController()) === strtolower($controller)) {
                     return $processedRoute->findUrl($method, $parameters, $name)
-                        ->completeFrom($this->request->getUrlCopy())
+                        ->completeFrom($this->getUrlCopy())
                         ->setParams($getParams);
                 }
 
@@ -741,7 +968,7 @@ class Router
         $url = trim(implode('/', array_merge((array)$name, (array)$parameters)), '/');
         $url = (($url === '') ? '/' : '/' . $url . '/');
         $url = new Url($url);
-        $url->completeFrom($this->request->getUrlCopy())->setParams($getParams);
+        $url->completeFrom($this->getUrlCopy())->setParams($getParams);
         return $url;
         // return $this->request->getUrlCopy()->parse($url)->setParams($getParams);
     }
@@ -815,11 +1042,80 @@ class Router
     /**
      * Get current request
      *
-     * @return Request
+     * @return ServerRequestInterface
      */
-    public function getRequest(): Request
+    public function getRequest(): ServerRequestInterface
     {
+        if ($this->request === null) {
+            throw new LogicException('A PSR-7 server request must be supplied before resolving or dispatching routes.');
+        }
+
         return $this->request;
+    }
+
+    public function setRequest(ServerRequestInterface $request): self
+    {
+        $this->request = $request;
+        $this->processedRoutes = [];
+        $this->loadedRoutes = [];
+        $this->exceptionHandlers = $this->registeredExceptionHandlers;
+        $this->loadedExceptionHandlers = [];
+        $this->rewriteUrl = null;
+        $this->rewriteRoute = null;
+        $this->hasPendingRewrite = false;
+        foreach ($this->pendingRouteEvents as $arguments) {
+            $this->fireEvents(EventHandler::EVENT_ADD_ROUTE, $arguments);
+        }
+        $this->pendingRouteEvents = [];
+
+        return $this;
+    }
+
+    public function getLoadedRoutes(): array
+    {
+        return $this->loadedRoutes;
+    }
+
+    public function getLoadedRoute(): ?ILoadableRoute
+    {
+        return $this->loadedRoutes === [] ? null : $this->loadedRoutes[array_key_last($this->loadedRoutes)];
+    }
+
+    public function setRewriteUrl(string $url): self
+    {
+        $this->rewriteUrl = rtrim($url, '/') . '/';
+        $this->hasPendingRewrite = true;
+        return $this;
+    }
+
+    public function setRewriteRoute(ILoadableRoute $route): self
+    {
+        $this->rewriteRoute = $route;
+        $this->hasPendingRewrite = true;
+        return $this;
+    }
+
+    public function setRewriteCallback(callable $callback): self
+    {
+        $this->setRewriteRoute(new \Pecee\SimpleRouter\Route\RouteUrl($this->getRequestPath(), $callback));
+        return $this;
+    }
+
+    protected function getRequestPath(): string
+    {
+        $path = rawurldecode($this->getRequest()->getUri()->getPath());
+        return $path === '' || $path === '/' ? '/' : '/' . trim($path, '/') . '/';
+    }
+
+    protected function getUrlCopy(): Url
+    {
+        $uri = $this->getRequest()->getUri();
+        $url = $uri->getPath() ?: '/';
+        if ($uri->getQuery() !== '') {
+            $url .= '?' . $uri->getQuery();
+        }
+
+        return new Url($url);
     }
 
     /**
@@ -839,6 +1135,17 @@ class Router
     public function setCsrfVerifier(BaseCsrfVerifier $csrfVerifier): void
     {
         $this->csrfVerifier = $csrfVerifier;
+    }
+
+    public function getCorsHandler(): CorsHandler
+    {
+        return $this->corsHandler;
+    }
+
+    public function setCorsHandler(CorsHandler $corsHandler): self
+    {
+        $this->corsHandler = $corsHandler;
+        return $this;
     }
 
     /**
@@ -969,6 +1276,7 @@ class Router
     public function addExceptionHandler(IExceptionHandler $handler): self
     {
         $this->exceptionHandlers[] = $handler;
+        $this->registeredExceptionHandlers[] = $handler;
 
         return $this;
     }

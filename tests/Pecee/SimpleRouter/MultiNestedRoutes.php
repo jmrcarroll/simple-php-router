@@ -15,12 +15,12 @@ class MultiNestedRoutes extends \PHPUnit\Framework\TestCase
             });
         });
 
-        TestRouter::request()->setHost("example.com");
+        TestRouter::router(TestRouter::createRequest('/', 'get', 'example.com'));
 
         $response = TestRouter::debugOutput('/nested/nested/route/', 'get', false);
         $this->assertEquals('nested route', $response);
 
-        TestRouter::request()->setHost("testhost.com");
+        TestRouter::router(TestRouter::createRequest('/', 'get', 'testhost.com'));
 
         $url = TestRouter::getUrl('g1.nested.nested.route');
 

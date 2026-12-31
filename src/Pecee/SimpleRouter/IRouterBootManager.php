@@ -2,7 +2,7 @@
 
 namespace Pecee\SimpleRouter;
 
-use Pecee\Http\Request;
+use Psr\Http\Message\ServerRequestInterface;
 
 interface IRouterBootManager
 {
@@ -10,7 +10,7 @@ interface IRouterBootManager
      * Called when router loads it's routes
      *
      * @param Router $router
-     * @param Request $request
+     * @param ServerRequestInterface $request
      */
-    public function boot(Router $router, Request $request): void;
+    public function boot(Router $router, ServerRequestInterface $request): void;
 }

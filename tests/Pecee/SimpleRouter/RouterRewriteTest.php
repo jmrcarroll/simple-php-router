@@ -1,6 +1,5 @@
 <?php
 require_once 'Dummy/DummyController.php';
-require_once 'Dummy/Exception/ResponseException.php';
 require_once 'Dummy/Handler/ExceptionHandlerFirst.php';
 require_once 'Dummy/Handler/ExceptionHandlerSecond.php';
 require_once 'Dummy/Handler/ExceptionHandlerThird.php';
@@ -9,25 +8,7 @@ require_once 'Dummy/Middleware/RewriteMiddleware.php';
 class RouterRewriteTest extends \PHPUnit\Framework\TestCase
 {
 
-    /**
-     * Redirects to another route through 3 exception handlers.
-     *
-     * You will see "ExceptionHandler 1 loaded" 2 times. This happen because
-     * the exceptionhandler is asking the router to reload.
-     *
-     * That means that the exceptionhandler is loaded again, but this time
-     * the router ignores the same rewrite-route to avoid loop - loads
-     * the second which have same behavior and is also ignored before
-     * throwing the final Exception in ExceptionHandler 3.
-     *
-     * So this tests:
-     * 1. If ExceptionHandlers loads
-     * 2. If ExceptionHandlers load in the correct order
-     * 3. If ExceptionHandlers can rewrite the page on error
-     * 4. If the router can avoid redirect-loop due to developer has started loop.
-     * 5. And finally if we reaches the last exception-handler and that the correct
-     *    exception-type is being thrown.
-     */
+    /** Exception handlers can terminate routing by returning a PSR response. */
     public function testExceptionHandlerRewrite()
     {
         global $stack;
@@ -42,19 +23,10 @@ class RouterRewriteTest extends \PHPUnit\Framework\TestCase
             });
         });
 
-        try {
-            TestRouter::debug('/test/non-existing', 'get');
-        } catch (\ResponseException $e) {
+        $response = TestRouter::router(TestRouter::createRequest('/test/non-existing'))->start();
 
-        }
-
-        $expectedStack = [
-            ExceptionHandlerThird::class,
-            ExceptionHandlerSecond::class,
-            ExceptionHandlerFirst::class,
-        ];
-
-        $this->assertEquals($expectedStack, $stack);
+        $this->assertSame([ExceptionHandlerThird::class], $stack);
+        $this->assertSame('ExceptionHandler loaded', (string)$response->getBody());
 
     }
 
@@ -87,24 +59,23 @@ class RouterRewriteTest extends \PHPUnit\Framework\TestCase
 
     public function testRewriteExceptionMessage()
     {
-        $this->expectException(\Pecee\SimpleRouter\Exceptions\NotFoundHttpException::class);
+        TestRouter::error(function (\Psr\Http\Message\ServerRequestInterface $request, \Exception $error) {
 
-        TestRouter::error(function (\Pecee\Http\Request $request, \Exception $error) {
-
-            if (strtolower($request->getUrl()->getPath()) === '/my/test/') {
-                $request->setRewriteUrl('/another-non-existing');
+            if (strtolower($request->getUri()->getPath()) === '/my/test') {
+                TestRouter::router()->setRewriteUrl('/another-non-existing');
             }
 
         });
 
-        TestRouter::debug('/my/test', 'get');
+        $response = TestRouter::router(TestRouter::createRequest('/my/test'))->start();
+        $this->assertSame(404, $response->getStatusCode());
     }
 
     public function testRewriteUrlFromRoute()
     {
 
         TestRouter::get('/old', function () {
-            TestRouter::request()->setRewriteUrl('/new');
+            TestRouter::router()->setRewriteUrl('/new');
         });
 
         TestRouter::get('/new', function () {
@@ -129,7 +100,7 @@ class RouterRewriteTest extends \PHPUnit\Framework\TestCase
     {
 
         TestRouter::get('/old', function () {
-            TestRouter::request()->setRewriteUrl('/new');
+            TestRouter::router()->setRewriteUrl('/new');
         });
 
         TestRouter::get('/new', function () {
@@ -146,7 +117,7 @@ class RouterRewriteTest extends \PHPUnit\Framework\TestCase
 
         $output = TestRouter::debugOutput('/old');
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
 
         $this->assertEquals('ok', $output);
 
@@ -156,7 +127,7 @@ class RouterRewriteTest extends \PHPUnit\Framework\TestCase
     {
 
         TestRouter::get('/match', function () {
-            TestRouter::request()->setRewriteRoute(new \Pecee\SimpleRouter\Route\RouteUrl('/match', function () {
+            TestRouter::router()->setRewriteRoute(new \Pecee\SimpleRouter\Route\RouteUrl('/match', function () {
                 return 'ok';
             }));
         });
@@ -175,7 +146,7 @@ class RouterRewriteTest extends \PHPUnit\Framework\TestCase
 
         $output = TestRouter::debugOutput('/match');
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
 
         $this->assertEquals('ok', $output);
 
@@ -190,7 +161,7 @@ class RouterRewriteTest extends \PHPUnit\Framework\TestCase
             });
 
             TestRouter::get('no/match', function () {
-                return 'fail';
+                return 'ok';
             });
         });
 

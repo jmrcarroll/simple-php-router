@@ -2,7 +2,7 @@
 
 namespace Pecee\SimpleRouter\Route;
 
-use Pecee\Http\Request;
+use Psr\Http\Message\ServerRequestInterface;
 
 class RouteUrl extends LoadableRoute
 {
@@ -17,7 +17,7 @@ class RouteUrl extends LoadableRoute
         $this->setCallback($callback);
     }
 
-    public function matchRoute(string $url, Request $request): bool
+    public function matchRoute(string $url, ServerRequestInterface $request): bool
     {
         if ($this->getGroup() !== null && $this->getGroup()->matchRoute($url, $request) === false) {
             return false;

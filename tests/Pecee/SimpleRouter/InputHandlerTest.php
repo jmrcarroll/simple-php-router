@@ -31,6 +31,21 @@ class InputHandlerTest extends \PHPUnit\Framework\TestCase
 
     protected $day = 'monday';
 
+    private function createInputHandler(): \Pecee\Http\Input\InputHandler
+    {
+        $request = new \Pecee\Http\Request(
+            [],
+            [],
+            '/',
+            \Pecee\Http\RequestMethods::GET,
+            $_GET ?? [],
+            $_POST ?? [],
+            $_FILES ?? []
+        );
+
+        return $request->getInputHandler();
+    }
+
     public function testPost()
     {
         global $_POST;
@@ -41,11 +56,7 @@ class InputHandlerTest extends \PHPUnit\Framework\TestCase
             'sodas' => $this->sodas,
         ];
 
-        $router = TestRouter::router();
-        $router->reset();
-        $router->getRequest()->setMethod('post');
-
-        $handler = TestRouter::request()->getInputHandler();
+        $handler = $this->createInputHandler();
 
         $this->assertEquals($this->names, $handler->value('names'));
         $this->assertEquals($this->names, $handler->all(['names'])['names']);
@@ -87,11 +98,7 @@ class InputHandlerTest extends \PHPUnit\Framework\TestCase
             'day' => $this->day,
         ];
 
-        $router = TestRouter::router();
-        $router->reset();
-        $router->getRequest()->setMethod('get');
-
-        $handler = TestRouter::request()->getInputHandler();
+        $handler = $this->createInputHandler();
 
         $this->assertEquals($this->names, $handler->value('names'));
         $this->assertEquals($this->names, $handler->all(['names'])['names']);
@@ -127,10 +134,7 @@ class InputHandlerTest extends \PHPUnit\Framework\TestCase
         global $_POST;
         $_POST['hello'] = 'motto';
 
-        $router = TestRouter::router();
-        $router->reset();
-        $router->getRequest()->setMethod('post');
-        $inputHandler = TestRouter::request()->getInputHandler();
+        $inputHandler = $this->createInputHandler();
 
         $value = $inputHandler->value('hello', null, \Pecee\Http\Request::$requestTypesPost);
 
@@ -147,10 +151,7 @@ class InputHandlerTest extends \PHPUnit\Framework\TestCase
             'test_input' => $testFile,
         ];
 
-        $router = TestRouter::router();
-        $router->reset();
-        $router->getRequest()->setMethod('post');
-        $inputHandler = TestRouter::request()->getInputHandler();
+        $inputHandler = $this->createInputHandler();
 
         $testFileContent = md5(uniqid('test', false));
 
@@ -187,10 +188,7 @@ class InputHandlerTest extends \PHPUnit\Framework\TestCase
             'my_files' => $testFiles,
         ];
 
-        $router = TestRouter::router();
-        $router->reset();
-        $router->getRequest()->setMethod('post');
-        $inputHandler = TestRouter::request()->getInputHandler();
+        $inputHandler = $this->createInputHandler();
 
         $files = $inputHandler->file('my_files');
         $this->assertCount(5, $files);
@@ -233,11 +231,7 @@ class InputHandlerTest extends \PHPUnit\Framework\TestCase
             'is_happy' => true,
         ];
 
-        $router = TestRouter::router();
-        $router->reset();
-        $router->getRequest()->setMethod('post');
-
-        $handler = TestRouter::request()->getInputHandler();
+        $handler = $this->createInputHandler();
 
         // GET
         $brandsFound = $handler->all(['brands', 'nothing']);

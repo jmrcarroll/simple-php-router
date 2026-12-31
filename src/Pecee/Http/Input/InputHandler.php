@@ -49,53 +49,35 @@ class InputHandler
      * Input constructor.
      * @param Request $request
      */
-    public function __construct(Request $request)
+    public function __construct(Request $request, array $getParams, array $postParams, array $files)
     {
         $this->request = $request;
 
-        $this->parseInputs();
+        $this->parseInputs($getParams, $postParams, $files);
     }
 
     /**
      * Parse input values
      *
      */
-    public function parseInputs(): void
+    public function parseInputs(array $getParams, array $postParams, array $files): void
     {
         /* Parse get requests */
-        if (count($_GET) !== 0) {
-            $this->originalParams = $_GET;
+        if (count($getParams) !== 0) {
+            $this->originalParams = $getParams;
             $this->get = $this->parseInputItem($this->originalParams);
         }
 
         /* Parse post requests */
-        $this->originalPost = $_POST;
-
-        if ($this->request->isPostBack() === true) {
-
-            $contents = file_get_contents('php://input');
-
-            // Append any PHP-input json
-            if (strpos(trim($contents), '{') === 0) {
-                $post = json_decode($contents, true);
-
-                if ($post !== false) {
-                    $this->originalPost += $post;
-                }
-            } else {
-                $post = [];
-                parse_str($contents, $post);
-                $this->originalPost += $post;
-            }
-        }
+        $this->originalPost = $postParams;
 
         if (count($this->originalPost) !== 0) {
             $this->post = $this->parseInputItem($this->originalPost);
         }
 
         /* Parse get requests */
-        if (count($_FILES) !== 0) {
-            $this->originalFile = $_FILES;
+        if (count($files) !== 0) {
+            $this->originalFile = $files;
             $this->file = $this->parseFiles($this->originalFile);
         }
     }

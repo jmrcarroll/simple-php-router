@@ -28,10 +28,10 @@ class EventHandlerTest extends \PHPUnit\Framework\TestCase
         TestRouter::addEventHandler($eventHandler);
 
         // Add rewrite
-        TestRouter::error(function (\Pecee\Http\Request $request, \Exception $error) {
+        TestRouter::error(function (\Psr\Http\Message\ServerRequestInterface $request, \Exception $error) {
 
             // Trigger rewrite
-            $request->setRewriteUrl('/');
+            TestRouter::router()->setRewriteUrl('/');
 
         });
 
@@ -145,6 +145,7 @@ class EventHandlerTest extends \PHPUnit\Framework\TestCase
         TestRouter::debugNoReset('/basepath/admin');
 
         $this->assertEquals(['about', 'admin'], $results);
+        TestRouter::reset();
 
     }
 

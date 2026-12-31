@@ -2,8 +2,8 @@
 
 namespace Pecee\SimpleRouter\Route;
 
-use Pecee\Http\Request;
 use Pecee\SimpleRouter\Router;
+use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 interface IRoute
@@ -12,21 +12,21 @@ interface IRoute
      * Method called to check if a domain matches
      *
      * @param string $url
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @return bool
      */
-    public function matchRoute(string $url, Request $request): bool;
+    public function matchRoute(string $url, ServerRequestInterface $request): bool;
 
     /**
      * Called when route is matched.
      * Returns class to be rendered.
      *
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @param Router $router
      * @return string
      * @throws \Pecee\SimpleRouter\Exceptions\NotFoundHttpException
      */
-    public function renderRoute(Request $request, Router $router): string | ResponseInterface | null;
+    public function renderRoute(ServerRequestInterface $request, Router $router, bool $includeRequest = true): string | ResponseInterface | null;
 
     /**
      * Returns callback name/identifier for the current route based on the callback.

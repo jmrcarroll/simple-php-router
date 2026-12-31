@@ -119,25 +119,27 @@ class Request
      * Request constructor.
      * @throws MalformedUrlException
      */
-    public function __construct()
+    public function __construct(
+        array $serverParams,
+        array $headers,
+        string $uri,
+        RequestMethods $method,
+        array $getParams = [],
+        array $postParams = [],
+        array $files = []
+    )
     {
-        foreach ($_SERVER as $key => $value) {
-            $this->headers[strtolower($key)] = $value;
-            $this->headers[str_replace('_', '-', strtolower($key))] = $value;
+        foreach (array_merge($serverParams, $headers) as $key => $value) {
+            $key = strtolower((string)$key);
+            $this->headers[$key] = $value;
+            $this->headers[str_replace('_', '-', $key)] = $value;
         }
 
         $this->setHost($this->getHeader('http-host'));
-
-        // Check if special IIS header exist, otherwise use default.
-        $url = $this->getHeader('unencoded-url');
-        if ($url !== null) {
-            $this->setUrl(new Url($url));
-        } else {
-            $this->setUrl(new Url(urldecode((string)$this->getHeader('request-uri'))));
-        }
+        $this->setUrl(new Url($uri));
         $this->setContentType((string)$this->getHeader('content-type'));
-        $this->setMethod((string)($_POST[static::FORCE_METHOD_KEY] ?? $this->getHeader('request-method')));
-        $this->inputHandler = new InputHandler($this);
+        $this->setMethod($method->value);
+        $this->inputHandler = new InputHandler($this, $getParams, $postParams, $files);
     }
 
     public function isSecure(): bool

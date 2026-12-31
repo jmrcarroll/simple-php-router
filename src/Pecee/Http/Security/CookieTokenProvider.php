@@ -25,11 +25,7 @@ class CookieTokenProvider implements ITokenProvider
      */
     public function __construct()
     {
-        $this->token = ($this->hasToken() === true) ? $_COOKIE[static::CSRF_KEY] : null;
-
-        if ($this->token === null) {
-            $this->token = $this->generateToken();
-        }
+        $this->token = $this->generateToken();
     }
 
     /**
@@ -71,7 +67,29 @@ class CookieTokenProvider implements ITokenProvider
     public function setToken(string $token): void
     {
         $this->token = $token;
-        setcookie(static::CSRF_KEY, $token, time() + (60 * $this->cookieTimeoutMinutes), '/', ini_get('session.cookie_domain'), ini_get('session.cookie_secure'), ini_get('session.cookie_httponly'));
+    }
+
+    public function setRequestToken(?string $token): void
+    {
+        $this->token = $token ?? $this->generateToken();
+    }
+
+    public function getCookieHeader(): string
+    {
+        $cookie = rawurlencode(static::CSRF_KEY) . '=' . rawurlencode((string)$this->token)
+            . '; Path=/; Max-Age=' . (60 * $this->cookieTimeoutMinutes);
+        $domain = (string)ini_get('session.cookie_domain');
+        if ($domain !== '') {
+            $cookie .= '; Domain=' . $domain;
+        }
+        if (filter_var(ini_get('session.cookie_secure'), FILTER_VALIDATE_BOOLEAN)) {
+            $cookie .= '; Secure';
+        }
+        if (filter_var(ini_get('session.cookie_httponly'), FILTER_VALIDATE_BOOLEAN)) {
+            $cookie .= '; HttpOnly';
+        }
+
+        return $cookie;
     }
 
     /**
@@ -89,18 +107,6 @@ class CookieTokenProvider implements ITokenProvider
      */
     public function refresh(): void
     {
-        if ($this->token !== null) {
-            $this->setToken($this->token);
-        }
-    }
-
-    /**
-     * Returns whether the csrf token has been defined
-     * @return bool
-     */
-    public function hasToken(): bool
-    {
-        return isset($_COOKIE[static::CSRF_KEY]);
     }
 
     /**

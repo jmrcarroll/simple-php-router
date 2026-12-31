@@ -2,8 +2,10 @@
 
 namespace Pecee\Http\Middleware;
 
-use Pecee\Http\Request;
 use Pecee\SimpleRouter\Exceptions\HttpException;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 abstract class IpRestrictAccess implements IMiddleware
 {
@@ -35,14 +37,16 @@ abstract class IpRestrictAccess implements IMiddleware
     }
 
     /**
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @throws HttpException
      */
-    public function handle(Request $request): ?\Psr\Http\Message\ResponseInterface
+    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        if($this->validate((string)$request->getIp()) === false) {
-            throw new HttpException(sprintf('Restricted ip. Access to %s has been blocked', $request->getIp()), 403);
+        $serverParams = $request->getServerParams();
+        $ip = $serverParams['REMOTE_ADDR'] ?? $serverParams['remote-addr'] ?? '';
+        if($this->validate((string)$ip) === false) {
+            throw new HttpException(sprintf('Restricted ip. Access to %s has been blocked', $ip), 403);
         }
-        return null;
+        return $handler->handle($request);
     }
 }

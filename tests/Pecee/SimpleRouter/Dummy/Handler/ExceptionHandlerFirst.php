@@ -2,12 +2,13 @@
 
 class ExceptionHandlerFirst implements \Pecee\SimpleRouter\Handlers\IExceptionHandler
 {
-	public function handleError(\Pecee\Http\Request $request, \Exception $error) : void
+	public function handleError(\Psr\Http\Message\ServerRequestInterface $request, \Exception $error): ?\Psr\Http\Message\ResponseInterface
 	{
 	    global $stack;
 	    $stack[] = static::class;
 
-		$request->setUrl(new \Pecee\Http\Url('/'));
+		\Pecee\SimpleRouter\SimpleRouter::router()->setRewriteUrl('/');
+		return null;
 	}
 
 }

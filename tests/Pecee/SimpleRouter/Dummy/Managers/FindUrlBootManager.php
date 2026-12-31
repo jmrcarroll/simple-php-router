@@ -13,9 +13,9 @@ class FindUrlBootManager implements \Pecee\SimpleRouter\IRouterBootManager
      * Called when router loads it's routes
      *
      * @param \Pecee\SimpleRouter\Router $router
-     * @param \Pecee\Http\Request $request
+     * @param \Psr\Http\Message\ServerRequestInterface $request
      */
-    public function boot(\Pecee\SimpleRouter\Router $router, \Pecee\Http\Request $request): void
+    public function boot(\Pecee\SimpleRouter\Router $router, \Psr\Http\Message\ServerRequestInterface $request): void
     {
         $contact = $router->findRoute('contact');
 

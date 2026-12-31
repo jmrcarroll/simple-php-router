@@ -2,8 +2,8 @@
 
 namespace Pecee\SimpleRouter\Event;
 
-use Pecee\Http\Request;
 use Pecee\SimpleRouter\Router;
+use Psr\Http\Message\ServerRequestInterface;
 
 interface IEventArgument
 {
@@ -32,9 +32,9 @@ interface IEventArgument
     /**
      * Get request instance
      *
-     * @return Request
+     * @return ServerRequestInterface
      */
-    public function getRequest(): Request;
+    public function getRequest(): ServerRequestInterface;
 
     /**
      * Get all event arguments

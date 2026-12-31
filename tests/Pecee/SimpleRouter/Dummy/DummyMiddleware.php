@@ -1,11 +1,13 @@
 <?php
 require_once 'Exception/MiddlewareLoadedException.php';
 
-use Pecee\Http\Request;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 class DummyMiddleware implements \Pecee\Http\Middleware\IMiddleware
 {
-	public function handle(Request $request) : ?Psr\Http\Message\ResponseInterface
+	public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
 	{
 		throw new MiddlewareLoadedException('Middleware loaded!');
 	}

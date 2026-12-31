@@ -4,7 +4,8 @@ namespace Pecee\SimpleRouter\Handlers;
 
 use Closure;
 use Exception;
-use Pecee\Http\Request;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * Class CallbackExceptionHandler
@@ -28,15 +29,17 @@ class CallbackExceptionHandler implements IExceptionHandler
     }
 
     /**
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @param Exception $error
      */
-    public function handleError(Request $request, Exception $error): void
+    public function handleError(ServerRequestInterface $request, Exception $error): ?ResponseInterface
     {
         /* Fire exceptions */
-        call_user_func($this->callback,
+        $response = call_user_func($this->callback,
             $request,
             $error
         );
+
+        return $response instanceof ResponseInterface ? $response : null;
     }
 }

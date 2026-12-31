@@ -3,31 +3,51 @@
 class TestRouter extends \Pecee\SimpleRouter\SimpleRouter
 {
 
+    public static function router(?\Psr\Http\Message\ServerRequestInterface $request = null): \Pecee\SimpleRouter\Router
+    {
+        if ($request === null) {
+            $router = parent::router();
+            try {
+                $router->getRequest();
+            } catch (\LogicException $exception) {
+                return parent::router(static::createRequest('/'));
+            }
+
+            return $router;
+        }
+
+        return parent::router($request);
+    }
+
     public function __construct()
     {
-        static::request()->setHost('testhost.com');
+        static::router(static::createRequest('/'));
     }
 
     public static function reset(): void
     {
-        static::$router = null;
+        parent::reset();
     }
 
     public static function debugNoReset(string $testUrl, string $testMethod = 'get'): void
     {
-        $request = static::request();
-
-        $request->setUrl((new \Pecee\Http\Url($testUrl)));
-        $request->setMethod($testMethod);
+        $host = static::router()->getRequest()->getUri()->getHost() ?: 'testhost.com';
+        static::router(static::createRequest($testUrl, $testMethod, $host));
 
         $response = static::start();
+        echo $response->getBody();
 
-        if($response instanceof \Psr\Http\Message\ResponseInterface) {
-            echo $response->getBody();
-        } else {
-            echo $response;
+    }
+
+    public static function createRequest(string $url, string $method = 'get', string $host = 'testhost.com'): \Psr\Http\Message\ServerRequestInterface
+    {
+        $factory = new \GuzzleHttp\Psr7\HttpFactory();
+        $uri = $factory->createUri($url);
+        if ($uri->getHost() === '') {
+            $uri = $uri->withHost($host)->withScheme('http');
         }
 
+        return $factory->createServerRequest(strtoupper($method), $uri, $_SERVER);
     }
 
     public static function debug(string $testUrl, string $testMethod = 'get', bool $reset = true): void
@@ -36,13 +56,13 @@ class TestRouter extends \Pecee\SimpleRouter\SimpleRouter
             static::debugNoReset($testUrl, $testMethod);
         } catch (\Exception $e) {
             static::$defaultNamespace = null;
-            static::router()->reset();
+            static::reset();
             throw $e;
         }
 
         if ($reset === true) {
             static::$defaultNamespace = null;
-            static::router()->reset();
+            static::reset();
         }
 
     }

@@ -74,10 +74,10 @@ class RouterGroupTest extends \PHPUnit\Framework\TestCase
 
         TestRouter::debugNoReset('/my/fancy/url/1');
 
-        $this->assertEquals('/my/fancy/url/1/', TestRouter::getUrl('fancy1'));
-        $this->assertEquals('/my/fancy/url/2/', TestRouter::getUrl('fancy2'));
+        $this->assertEquals('/my/fancy/url/1/', (string)TestRouter::getUrl('fancy1'));
+        $this->assertEquals('/my/fancy/url/2/', (string)TestRouter::getUrl('fancy2'));
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
 
     }
 
@@ -88,7 +88,7 @@ class RouterGroupTest extends \PHPUnit\Framework\TestCase
             TestRouter::group(['namespace' => 'Service'], function () use (&$result) {
 
                 TestRouter::get('/test', function () use (&$result) {
-                    return \Pecee\SimpleRouter\SimpleRouter::router()->getRequest()->getLoadedRoute()->getNamespace();
+                    return \Pecee\SimpleRouter\SimpleRouter::router()->getLoadedRoute()->getNamespace();
                 });
 
             });
@@ -106,7 +106,7 @@ class RouterGroupTest extends \PHPUnit\Framework\TestCase
             TestRouter::group(['namespace' => '\Service'], function () use (&$result) {
 
                 TestRouter::get('/test', function () use (&$result) {
-                    return \Pecee\SimpleRouter\SimpleRouter::router()->getRequest()->getLoadedRoute()->getNamespace();
+                    return \Pecee\SimpleRouter\SimpleRouter::router()->getLoadedRoute()->getNamespace();
                 });
 
             });

@@ -3,14 +3,15 @@
 namespace Pecee\SimpleRouter\Handlers;
 
 use Exception;
-use Pecee\Http\Request;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 interface IExceptionHandler
 {
     /**
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @param Exception $error
      */
-    public function handleError(Request $request, Exception $error): void;
+    public function handleError(ServerRequestInterface $request, Exception $error): ?ResponseInterface;
 
 }

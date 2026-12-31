@@ -1,17 +1,18 @@
 <?php
 
 use Pecee\Http\Middleware\IMiddleware;
-use Pecee\Http\Request;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 class RewriteMiddleware implements IMiddleware {
 
-    public function handle(Request $request)  : ?\Psr\Http\Message\ResponseInterface
+    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-
-        $request->setRewriteCallback(function() {
-            return 'ok';
-        });
-        return null;
+        if ($request->getUri()->getPath() === '/') {
+            \Pecee\SimpleRouter\SimpleRouter::router()->setRewriteUrl('/no/match');
+        }
+        return $handler->handle($request);
     }
 
 }

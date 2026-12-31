@@ -41,17 +41,17 @@ class RouterPartialGroupTest extends \PHPUnit\Framework\TestCase
             '/lang/{test}/',
             function ($lang = 'en') use($route1, $route2, $route3) {
 
-                TestRouter::get('/test/', function () use($route1) {
+                TestRouter::get('/test/', function (\Psr\Http\Message\ServerRequestInterface $request) use($route1) {
                     return $route1;
                 });
 
                 TestRouter::group(['prefix' => '/auth/'], function () use($route2, $route3) {
 
-                    TestRouter::get('/', function() use($route2) {
+                    TestRouter::get('/', function(\Psr\Http\Message\ServerRequestInterface $request) use($route2) {
                         return $route2;
                     });
 
-                    TestRouter::get('/test', function () use($route3){
+                    TestRouter::get('/test', function (\Psr\Http\Message\ServerRequestInterface $request) use($route3){
                         return $route3;
                     });
 
@@ -72,13 +72,13 @@ class RouterPartialGroupTest extends \PHPUnit\Framework\TestCase
 
     public function testPhp8CallUserFunc() {
 
-        TestRouter::router()->reset();
+        TestRouter::reset();
 
         $result = false;
         $lang = 'de';
 
         TestRouter::group(['prefix' => '/lang'], function() use(&$result) {
-            TestRouter::get('/{lang}', function ($lang) use(&$result) {
+            TestRouter::get('/{lang}', function (\Psr\Http\Message\ServerRequestInterface $request, $lang) use(&$result) {
                 $result = $lang;
             });
         });
@@ -101,7 +101,7 @@ class RouterPartialGroupTest extends \PHPUnit\Framework\TestCase
 
                 $result1 = $lang;
 
-                TestRouter::get('/user/{userId}', function ($userId) use(&$result2) {
+                TestRouter::get('/user/{userId}', function (\Psr\Http\Message\ServerRequestInterface $request, $userId) use(&$result2) {
                     $result2 = $userId;
                 });
             });

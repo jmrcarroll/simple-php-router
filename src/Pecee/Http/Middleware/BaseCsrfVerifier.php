@@ -3,9 +3,11 @@
 namespace Pecee\Http\Middleware;
 
 use Pecee\Http\Middleware\Exceptions\TokenMismatchException;
-use Pecee\Http\Request;
 use Pecee\Http\Security\CookieTokenProvider;
 use Pecee\Http\Security\ITokenProvider;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 class BaseCsrfVerifier implements IMiddleware
 {
@@ -15,13 +17,13 @@ class BaseCsrfVerifier implements IMiddleware
     /**
      * Urls to ignore. You can use * to exclude all sub-urls on a given path.
      * For example: /admin/*
-     * @var array|null
+     * @var array
      */
     protected array $except = [];
 
     /**
      * Urls to include. Can be used to include urls from a certain path.
-     * @var array|null
+     * @var array
      */
     protected array $include = [];
 
@@ -38,17 +40,17 @@ class BaseCsrfVerifier implements IMiddleware
         $this->tokenProvider = new CookieTokenProvider();
     }
 
-    protected function isIncluded(Request $request): bool
+    protected function isIncluded(ServerRequestInterface $request): bool
     {
         if (count($this->include) > 0) {
             foreach ($this->include as $includeUrl) {
                 $includeUrl = rtrim($includeUrl, '/');
                 if ($includeUrl[strlen($includeUrl) - 1] === '*') {
                     $includeUrl = rtrim($includeUrl, '*');
-                    return $request->getUrl()->contains($includeUrl);
+                    return stripos((string)$request->getUri(), $includeUrl) !== false;
                 }
 
-                return ($includeUrl === rtrim($request->getUrl()->getRelativeUrl(false), '/'));
+                return ($includeUrl === rtrim($request->getUri()->getPath(), '/'));
             }
         }
 
@@ -57,10 +59,10 @@ class BaseCsrfVerifier implements IMiddleware
 
     /**
      * Check if the url matches the urls in the except property
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @return bool
      */
-    protected function skip(Request $request): bool
+    protected function skip(ServerRequestInterface $request): bool
     {
         if (count($this->except) === 0) {
             return false;
@@ -70,9 +72,9 @@ class BaseCsrfVerifier implements IMiddleware
             $url = rtrim($url, '/');
             if ($url[strlen($url) - 1] === '*') {
                 $url = rtrim($url, '*');
-                $skip = $request->getUrl()->contains($url);
+                $skip = stripos((string)$request->getUri(), $url) !== false;
             } else {
-                $skip = ($url === rtrim($request->getUrl()->getRelativeUrl(false), '/'));
+                $skip = ($url === rtrim($request->getUri()->getPath(), '/'));
             }
 
             if ($skip === true) {
@@ -93,17 +95,22 @@ class BaseCsrfVerifier implements IMiddleware
     /**
      * Handle request
      *
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @throws TokenMismatchException
      */
-    public function handle(Request $request): ?\Psr\Http\Message\ResponseInterface
+    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        if ($this->skip($request) === false && ($request->isPostBack() === true || ($request->isPostBack() === true && $this->isIncluded($request) === true))) {
+        if ($this->tokenProvider instanceof CookieTokenProvider) {
+            $cookieToken = $request->getCookieParams()[CookieTokenProvider::CSRF_KEY] ?? null;
+            $this->tokenProvider->setRequestToken(is_string($cookieToken) ? $cookieToken : null);
+        }
 
-            $token = $request->getInputHandler()->value(
-                static::POST_KEY,
-                $request->getHeader(static::HEADER_KEY),
-            );
+        $method = strtolower($request->getMethod());
+        if ($this->skip($request) === false && in_array($method, ['post', 'put', 'patch', 'delete'], true)) {
+            $body = $request->getParsedBody();
+            $body = is_array($body) ? $body : [];
+
+            $token = $body[static::POST_KEY] ?? $request->getHeaderLine(static::HEADER_KEY);
 
             if ($this->tokenProvider->validate((string)$token) === false) {
                 throw new TokenMismatchException('Invalid CSRF-token.');
@@ -111,9 +118,12 @@ class BaseCsrfVerifier implements IMiddleware
 
         }
 
-        // Refresh existing token
-        $this->tokenProvider->refresh();
-        return null;
+        $response = $handler->handle($request);
+        if ($this->tokenProvider instanceof CookieTokenProvider) {
+            $response = $response->withAddedHeader('Set-Cookie', $this->tokenProvider->getCookieHeader());
+        }
+
+        return $response;
     }
 
     public function getTokenProvider(): ITokenProvider

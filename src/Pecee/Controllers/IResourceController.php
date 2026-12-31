@@ -2,47 +2,49 @@
 
 namespace Pecee\Controllers;
 
+use Psr\Http\Message\ServerRequestInterface;
+
 interface IResourceController
 {
 
     /**
      * @return mixed
      */
-    public function index();
+    public function index(ServerRequestInterface $request);
 
     /**
      * @param mixed $id
      * @return mixed
      */
-    public function show($id);
+    public function show(ServerRequestInterface $request, $id);
 
     /**
      * @return mixed
      */
-    public function store();
+    public function store(ServerRequestInterface $request);
 
     /**
      * @return mixed
      */
-    public function create();
+    public function create(ServerRequestInterface $request);
 
     /**
      * View
      * @param mixed $id
      * @return mixed
      */
-    public function edit($id);
+    public function edit(ServerRequestInterface $request, $id);
 
     /**
      * @param mixed $id
      * @return mixed
      */
-    public function update($id);
+    public function update(ServerRequestInterface $request, $id);
 
     /**
      * @param mixed $id
      * @return mixed
      */
-    public function destroy($id);
+    public function destroy(ServerRequestInterface $request, $id);
 
 }

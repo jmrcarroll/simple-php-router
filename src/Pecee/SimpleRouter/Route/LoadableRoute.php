@@ -3,13 +3,9 @@
 namespace Pecee\SimpleRouter\Route;
 
 use Pecee\Http\Exceptions\MalformedUrlException;
-use Pecee\Http\Middleware\IMiddleware;
-use Pecee\Http\Request;
 use Pecee\Http\Url;
-use Pecee\SimpleRouter\Exceptions\HttpException;
-use Pecee\SimpleRouter\Router;
 use Pecee\SimpleRouter\SimpleRouter;
-use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 abstract class LoadableRoute extends Route implements ILoadableRoute
 {
@@ -28,45 +24,7 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
      */
     protected ?string $regex = null;
 
-    /**
-     * Loads and renders middlewares-classes
-     *
-     * @param Request $request
-     * @param Router $router
-     * @throws HttpException
-     */
-    public function loadMiddleware(Request $request, Router $router): ?ResponseInterface
-    {
-        $router->debug('Loading middlewares');
-
-        foreach ($this->getMiddlewares() as $middleware) {
-
-            if (is_object($middleware) === false) {
-                $middleware = $router->getClassLoader()->loadClass($middleware);
-            }
-
-            if (($middleware instanceof IMiddleware) === false) {
-                throw new HttpException($middleware . ' must be inherit the IMiddleware interface');
-            }
-
-            $className = get_class($middleware);
-
-            $router->debug('Loading middleware "%s"', $className);
-
-            $response = $middleware->handle($request);
-
-            if ($response instanceof ResponseInterface) {
-                return $response;
-            }
-
-            $router->debug('Finished loading middleware "%s"', $className);
-        }
-
-        $router->debug('Finished loading middlewares');
-        return null;
-    }
-
-    public function matchRegex(Request $request, $url): ?bool
+    public function matchRegex(ServerRequestInterface $request, $url): ?bool
     {
         /* Match on custom defined regular expression */
         if ($this->regex === null) {
@@ -74,7 +32,7 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
         }
 
         $parameters = [];
-        if ((bool)preg_match($this->regex, $url, $parameters) !== false) {
+        if (preg_match($this->regex, $url, $parameters) === 1) {
             $this->setParameters($parameters);
 
             return true;
@@ -128,10 +86,10 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
      * Returns true if group is defined and matches the given url.
      *
      * @param string $url
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @return bool
      */
-    protected function matchGroup(string $url, Request $request): bool
+    protected function matchGroup(string $url, ServerRequestInterface $request): bool
     {
         return ($this->getGroup() === null || $this->getGroup()->matchRoute($url, $request) === true);
     }
@@ -191,8 +149,8 @@ abstract class LoadableRoute extends Route implements ILoadableRoute
             $domains = $group->getDomains();
 
             if (count($domains) !== 0) {
-                if(in_array(SimpleRouter::request()->getHost(), $domains, true) === true) {
-                    $url = '//' . SimpleRouter::request()->getHost() . $url;
+                if(in_array(SimpleRouter::request()->getUri()->getHost(), $domains, true) === true) {
+                    $url = '//' . SimpleRouter::request()->getUri()->getHost() . $url;
                 } else {
                     $url = '//' . $domains[0] . $url;
                 }

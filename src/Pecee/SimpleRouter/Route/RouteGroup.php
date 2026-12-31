@@ -2,8 +2,8 @@
 
 namespace Pecee\SimpleRouter\Route;
 
-use Pecee\Http\Request;
 use Pecee\SimpleRouter\Handlers\IExceptionHandler;
+use Psr\Http\Message\ServerRequestInterface;
 
 class RouteGroup extends Route implements IGroupRoute
 {
@@ -17,10 +17,10 @@ class RouteGroup extends Route implements IGroupRoute
     /**
      * Method called to check if a domain matches
      *
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @return bool
      */
-    public function matchDomain(Request $request): bool
+    public function matchDomain(ServerRequestInterface $request): bool
     {
         if (count($this->domains) === 0) {
             return true;
@@ -29,11 +29,11 @@ class RouteGroup extends Route implements IGroupRoute
         foreach ($this->domains as $domain) {
 
             // If domain has no parameters but matches
-            if ($domain === $request->getHost()) {
+            if ($domain === $request->getUri()->getHost()) {
                 return true;
             }
 
-            $parameters = $this->parseParameters($domain, $request->getHost(), $request, '.*');
+            $parameters = $this->parseParameters($domain, (string)$request->getUri()->getHost(), $request, '.*');
 
             if ($parameters !== null && count($parameters) !== 0) {
                 $this->parameters = $parameters;
@@ -49,10 +49,10 @@ class RouteGroup extends Route implements IGroupRoute
      * Method called to check if route matches
      *
      * @param string $url
-     * @param Request $request
+     * @param ServerRequestInterface $request
      * @return bool
      */
-    public function matchRoute(string $url, Request $request): bool
+    public function matchRoute(string $url, ServerRequestInterface $request): bool
     {
         if ($this->getGroup() !== null && $this->getGroup()->matchRoute($url, $request) === false) {
             return false;

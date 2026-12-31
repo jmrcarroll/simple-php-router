@@ -15,7 +15,6 @@ use Exception;
 use Pecee\Exceptions\InvalidArgumentException;
 use Pecee\Http\Middleware\BaseCsrfVerifier;
 use Pecee\Http\Request;
-use Pecee\Http\Response;
 use Pecee\Http\Url;
 use Pecee\SimpleRouter\ClassLoader\IClassLoader;
 use Pecee\SimpleRouter\Exceptions\HttpException;
@@ -30,6 +29,14 @@ use Pecee\SimpleRouter\Route\RouteGroup;
 use Pecee\SimpleRouter\Route\RoutePartialGroup;
 use Pecee\SimpleRouter\Route\RouteResource;
 use Pecee\SimpleRouter\Route\RouteUrl;
+use GuzzleHttp\Psr7\HttpFactory;
+use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestFactoryInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Message\StreamFactoryInterface;
+use Psr\Http\Message\UploadedFileFactoryInterface;
+use Psr\Http\Message\UriFactoryInterface;
 
 class SimpleRouter
 {
@@ -41,9 +48,15 @@ class SimpleRouter
 
     /**
      * The response object
-     * @var Response|null
+     * @var ResponseInterface|null
      */
-    protected static ?Response $response = null;
+    protected static ?ResponseInterface $response = null;
+
+    protected static ?ServerRequestFactoryInterface $serverRequestFactory = null;
+    protected static ?UriFactoryInterface $uriFactory = null;
+    protected static ?StreamFactoryInterface $streamFactory = null;
+    protected static ?UploadedFileFactoryInterface $uploadedFileFactory = null;
+    protected static ?ResponseFactoryInterface $responseFactory = null;
 
     /**
      * Router instance
@@ -59,7 +72,7 @@ class SimpleRouter
      * @throws HttpException
      * @throws Exception
      */
-    public static function start(): \Psr\Http\Message\ResponseInterface|string|null
+    public static function start(): ResponseInterface
     {
         // Set default namespaces
         foreach (static::router()->getRoutes() as $route) {
@@ -79,9 +92,8 @@ class SimpleRouter
         $routerOutput = null;
 
         try {
-            ob_start();
-            static::router()->setDebugEnabled(true)->start();
-            $routerOutput = ob_get_clean();
+            $response = static::router()->setDebugEnabled(true)->start();
+            $routerOutput = (string)$response->getBody();
         } catch (Exception $e) {
 
         }
@@ -107,10 +119,10 @@ class SimpleRouter
         $router = static::router();
 
         return [
-            'url'             => $request->getUrl(),
+            'url'             => new Url((string)$request->getUri()),
             'method'          => $request->getMethod(),
-            'host'            => $request->getHost(),
-            'loaded_routes'   => $request->getLoadedRoutes(),
+            'host'            => $request->getUri()->getHost(),
+            'loaded_routes'   => $router->getLoadedRoutes(),
             'all_routes'      => $router->getRoutes(),
             'boot_managers'   => $router->getBootManagers(),
             'csrf_verifier'   => $router->getCsrfVerifier(),
@@ -119,7 +131,7 @@ class SimpleRouter
             'router_output'   => $routerOutput,
             'library_version' => $version,
             'php_version'     => PHP_VERSION,
-            'server_params'   => $request->getHeaders(),
+            'server_params'   => $request->getServerParams(),
         ];
     }
 
@@ -174,8 +186,10 @@ class SimpleRouter
      */
     public static function redirect(string $where, string $to, int $httpCode = 301): IRoute
     {
-        return static::get($where, static function () use ($to, $httpCode): void {
-            static::response()->redirect($to, $httpCode);
+        return static::get($where, static function () use ($to, $httpCode): ResponseInterface {
+            return static::response()
+                ->withStatus($httpCode)
+                ->withHeader('Location', $to);
         });
     }
 
@@ -454,22 +468,32 @@ class SimpleRouter
     /**
      * Get the request
      *
-     * @return Request
+     * @return ServerRequestInterface
      */
-    public static function request(): Request
+    public static function request(): ServerRequestInterface
     {
         return static::router()->getRequest();
     }
 
     /**
+     * Reset the static facade so the next router access creates a new request.
+     */
+    public static function reset(): void
+    {
+        static::$router = null;
+        static::$response = null;
+    }
+
+    /**
      * Get the response object
      *
-     * @return Response
+     * @return ResponseInterface
      */
-    public static function response(): Response
+    public static function response(): ResponseInterface
     {
         if (static::$response === null) {
-            static::$response = new Response(static::request());
+            static::ensurePsrFactories();
+            static::$response = static::$responseFactory->createResponse();
         }
 
         return static::$response;
@@ -480,14 +504,54 @@ class SimpleRouter
      *
      * @return Router
      */
-    public static function router(): Router
+    public static function router(?ServerRequestInterface $request = null): Router
     {
         if (static::$router === null) {
-            static::$router = new Router();
+            static::ensurePsrFactories();
+            static::$router = new Router($request, static::$responseFactory, static::$streamFactory);
+        } elseif ($request !== null) {
+            static::$router->setRequest($request);
         }
 
         return static::$router;
     }
+
+    public static function setPsrFactories(
+        ServerRequestFactoryInterface $serverRequestFactory,
+        UriFactoryInterface $uriFactory,
+        StreamFactoryInterface $streamFactory,
+        UploadedFileFactoryInterface $uploadedFileFactory,
+        ResponseFactoryInterface $responseFactory
+    ): void {
+        static::$serverRequestFactory = $serverRequestFactory;
+        static::$uriFactory = $uriFactory;
+        static::$streamFactory = $streamFactory;
+        static::$uploadedFileFactory = $uploadedFileFactory;
+        static::$responseFactory = $responseFactory;
+        static::$router = null;
+        static::$response = null;
+    }
+
+    protected static function ensurePsrFactories(): void
+    {
+        if (
+            static::$serverRequestFactory !== null
+            && static::$uriFactory !== null
+            && static::$streamFactory !== null
+            && static::$uploadedFileFactory !== null
+            && static::$responseFactory !== null
+        ) {
+            return;
+        }
+
+        $factory = new HttpFactory();
+        static::$serverRequestFactory ??= $factory;
+        static::$uriFactory ??= $factory;
+        static::$streamFactory ??= $factory;
+        static::$uploadedFileFactory ??= $factory;
+        static::$responseFactory ??= $factory;
+    }
+
 
     /**
      * Prepends the default namespace to all new routes added.

@@ -2,14 +2,8 @@
 
 namespace Pecee\Http\Middleware;
 
-use Pecee\Http\Request;
-use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Server\MiddlewareInterface;
 
-interface IMiddleware
+interface IMiddleware extends MiddlewareInterface
 {
-    /**
-     * @param Request $request
-     */
-    public function handle(Request $request): ?ResponseInterface;
-
 }
